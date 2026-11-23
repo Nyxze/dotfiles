@@ -35,7 +35,8 @@ Use supporting resources only when they have a concrete consumer:
 
 Keep generated packages, evaluation output, and caches outside the source skill.
 Avoid names that collide with provider-supplied skills. A rename must update the
-skill index and inbound links and remove old managed links with `managents setup`.
+skill index and inbound links and remove old managed links with `managents setup`. To retire a skill, use
+`managents skills rm` (delete) or `managents skills disable` (keep, hidden), then drop its index row.
 
 Validate with `./scripts/validate-agents.py` and the tests of the dotfiles repository. For a changed workflow, walk
 through a realistic request, a nearby request that should not trigger it, and a

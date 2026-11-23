@@ -28,6 +28,8 @@ rows() {
     entry "n" "󰐕" "New window in a directory"
     entry "," "󰑕" "Rename window"
     entry "&" "󰅖" "Kill window"
+    entry "%" "󰤻" "Split pane horizontally (side by side)"
+    entry "\"" "󰤼" "Split pane vertically (stacked)"
     entry "x" "󰅖" "Kill pane"
     entry "z" "󰊓" "Zoom pane"
 

@@ -63,13 +63,15 @@ Keep the native Xfce capabilities available when the i3 integration stops.
 
 `.agents/` holds `AGENTS.md` and `skills/` (personal and CLI-installed skills, with
 `.skill-lock.json`); `docs` is a git-ignored link to the personal knowledge base `~/work/docs`.
-`scripts/managents` manages it: `managents setup` makes `~/.agents` a symlink to `.agents/`, links
+`managents` (Go source in `scripts/managents/`, built to the git-ignored `bin/managents` by `scripts/install.sh`)
+manages it: `managents setup` makes `~/.agents` a symlink to `.agents/`, links
 each provider through `~/.agents` (the entry file of Claude Code, Codex and OpenCode, and their
 skills, one link per skill so a provider keeps skills of its own beside them; Codex reads
 `~/.agents/skills` natively) and links itself into `~/.local/bin`. `managents skills ls` lists every
-skill with its scope, and `managents skills promote NAME global` makes an agent's skill shared by
-all of them. The provider table and the `dir` mode (one link for the whole skills directory) are in
-the script. Run `setup` with `--dry-run` first; it stops on a conflict before writing anything, and
+skill with its scope, `managents skills promote NAME global` makes an agent's skill shared by
+all of them, and `skills rm`, `skills disable` and `skills enable` delete, hide or restore a skill.
+The provider table and the `dir` mode (one link for the whole skills directory) are in
+`scripts/managents/app.go`. Run `setup` with `--dry-run` first; it stops on a conflict before writing anything, and
 `--force` backs the conflicting file up.
 
 Edit `~/.agents` as if it were the repository: they are the same files. `.agents/` is not under

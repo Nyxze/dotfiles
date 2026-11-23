@@ -14,6 +14,9 @@
 
 - Keep code simple. Prefer guard clauses and early returns over deeply nested
   conditionals.
+- Write for a human reader: no one-liners that chain comprehensions, walrus
+  operators, or nested conditional expressions. Use a short loop with named
+  intermediate values instead (applies to Python scripts in particular).
 
 ## Prose
 

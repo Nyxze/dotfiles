@@ -13,7 +13,7 @@ does not cause a provider to load the target automatically.
 | Knowledge index | Links with short task triggers. |
 | Topic reference | One subject's standing rules or procedure. |
 | Personal skill | A bounded workflow selected by its name and description. |
-| managents skill | Linking agents, listing and promoting skills, and checking links. |
+| managents skill | Linking agents, listing, promoting, removing and disabling skills, and checking links. |
 | Provider guide | Provider-specific discovery, precedence, and diagnostics. |
 | Project `AGENTS.md` | Constraints of that project or subtree. |
 | Scripts and tests | Executable behavior and regression checks. |
@@ -41,7 +41,7 @@ improvement into a new user preference without evidence from the user's request.
    routes that add no useful choice. Add a category index only when it reduces
    the amount a reader must inspect. Keep entry points short; move conditional
    detail to a linked reference.
-4. Run `./scripts/validate-agents.py`, the tests (`python3 -m unittest discover -s tests`) and `managents check`. Link and manifest validation cannot
+4. Run `./scripts/validate-agents.py`, the tests (`python3 -m unittest discover -s tests`, and `go test ./...` in `scripts/managents` after changing it) and `managents check`. Link and manifest validation cannot
    prove semantic consistency: also review ownership, conflicting instructions,
    task triggers, and assumptions about available tools.
 5. Install renamed or added resources, check the live targets, and follow the

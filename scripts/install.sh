@@ -2,4 +2,5 @@
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-exec python3 "$repo_root/scripts/managents" setup "$@"
+(cd "$repo_root/scripts/managents" && go build -o "$repo_root/bin/managents" .)
+exec "$repo_root/bin/managents" setup "$@"

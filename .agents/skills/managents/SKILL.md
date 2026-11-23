@@ -1,6 +1,6 @@
 ---
 name: managents
-description: Manage the shared agent configuration in ~/.agents with the managents command. Use to list skills and their scope, make an agent's skill global so every agent gets it, link a new shared skill or instruction file to each agent, or check why an agent does not see a shared skill. Not for provider plugins or built-in skills.
+description: Manage the shared agent configuration in ~/.agents with the managents command. Use to list skills and their scope, make an agent's skill global so every agent gets it, delete or disable a skill, link a new shared skill or instruction file to each agent, or check why an agent does not see a shared skill. Not for provider plugins or built-in skills.
 ---
 
 # managents
@@ -12,7 +12,7 @@ the `managents` command owns those links. Run `managents --help` for the exact s
 ## Look before acting
 
 1. `managents skills ls --json` lists every skill with its scope: `global` (in `~/.agents/skills`, shared) or the name of
-   the agent that owns it. Per agent, the state is `linked`, `missing`, `copy`, `differs`, `own` or `native`.
+   the agent that owns it, or `disabled`. Per agent, the state is `linked`, `missing`, `copy`, `differs`, `own` or `native`.
 2. `managents status --json` gives the entry files, the docs link and the skills per agent. Use it to find out why an
    agent does not see something.
 3. `managents check` exits 1 when something is not linked.
@@ -26,6 +26,16 @@ Use it when a skill that only one agent holds should be available to all of them
    folder is backed up, moved into `~/.agents/skills/NAME`, and every agent is linked to it.
 3. When the copies held by several agents differ, the command stops and asks for `--from AGENT`. Ask the user which copy
    wins; do not pick one.
+
+## Remove or disable a skill
+
+- `managents skills rm NAME` deletes the skill everywhere: the shared folder, a disabled copy, the copies agents hold
+  themselves, and every link. Each folder is backed up first. Use it when the user wants the skill gone.
+- `managents skills disable NAME` moves a global skill to `.agents/skills-disabled/NAME`, so no agent sees it and git keeps
+  it. `managents skills enable NAME` moves it back and links every agent. `setup` does not re-enable a disabled skill.
+  Disabling applies to every agent at once, and only to global skills: an agent-owned skill can only be removed.
+- Both take `--dry-run`: read the plan first. Then drop the skill's row from `.agents/skills/INDEX.md`
+  (`./scripts/validate-agents.py` flags a row without a folder).
 
 ## Add shared context
 
@@ -48,5 +58,6 @@ Use it when a skill that only one agent holds should be available to all of them
   deleting files by hand. `--force` backs up and replaces what conflicts: use it only when the user agrees.
 - The command does not commit. Changes show up in the dotfiles repository as untracked or modified files; commit them only
   when asked.
-- If `managents` is not found, `~/.local/bin/managents` is missing: it is a symlink to `scripts/managents` in the dotfiles
-  repository, created by `managents setup`.
+- If `managents` is not found, `~/.local/bin/managents` is missing: it is a symlink to `bin/managents` in the dotfiles
+  repository. Run `scripts/install.sh` there: it builds the binary from `scripts/managents/` (Go) and runs `setup`.
+  After changing the Go source, run it again so the binary matches.
