@@ -6,13 +6,6 @@ import "examples"
 import "panels"
 
 ShellRoot {
-    TopBar {
-        onSidebarPageRequested: function(page) {
-            sidebar.openPanel();
-            sidebar.page = page;
-        }
-        onSidebarToggleRequested: sidebar.toggle()
-    }
     Sidebar { id: sidebar }
     WorkspaceOverview { id: workspaceOverview }
     ShortcutHelp { id: shortcutHelp }

@@ -2,12 +2,14 @@
 """i3 workspace buttons shown alongside the Xfce top panel on workspaces 1–5."""
 
 import json
+from pathlib import Path
 import subprocess
+import sys
 import threading
-import time
 
 import gi
 
+gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GLib, Gtk
 
@@ -67,78 +69,35 @@ class WorkspaceButtons(Gtk.Window):
             row.pack_start(button, True, True, 0)
             self.buttons[number] = button
 
-        self.refresh()
         threading.Thread(target=self.listen, daemon=True).start()
 
     def listen(self):
-        while True:
-            try:
-                with subprocess.Popen(
-                    ["i3-msg", "-t", "subscribe", "-m", '["workspace", "window"]'],
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.DEVNULL,
-                    text=True,
-                    bufsize=1,
-                ) as subscription:
-                    GLib.idle_add(self.refresh)
-                    for line in subscription.stdout:
-                        try:
-                            event = json.loads(line)
-                            if isinstance(event, dict) and event.get("change") in (
-                                "focus", "urgent", "move", "new", "close"
-                            ):
-                                GLib.idle_add(self.refresh)
-                        except (TypeError, KeyError, ValueError):
-                            GLib.idle_add(self.refresh)
-            except OSError:
-                pass
-            time.sleep(1)
+        for line in sys.stdin:
+            GLib.idle_add(self.refresh, json.loads(line))
+        GLib.idle_add(Gtk.main_quit)
 
     @staticmethod
     def switch(_button, number):
-        subprocess.Popen(
-            ["i3-msg", f"workspace number {number}"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
+        command = Path(__file__).with_name("i3-desktop")
+        subprocess.Popen([command, "select", str(number)])
 
-    def refresh(self):
-        try:
-            result = subprocess.run(
-                ["i3-msg", "-t", "get_workspaces"],
-                capture_output=True,
-                text=True,
-                check=True,
-            )
-            workspaces = json.loads(result.stdout)
-            focused = next(
-                (workspace["num"] for workspace in workspaces if workspace["focused"]),
-                None,
-            )
-            urgent = {workspace["num"] for workspace in workspaces if workspace["urgent"]}
-        except (OSError, subprocess.CalledProcessError, ValueError):
-            focused = None
-            urgent = set()
-
-        self.set_workspace(focused, urgent)
-
-    def set_workspace(self, focused, urgent):
+    def refresh(self, state):
+        if state is None:
+            self.hide()
+            return
+        focused = state["focused"]
         for number, button in self.buttons.items():
             context = button.get_style_context()
-            if number == focused:
-                context.add_class("active")
-            else:
-                context.remove_class("active")
-            if number in urgent and number != focused:
-                context.add_class("urgent")
-            else:
-                context.remove_class("urgent")
-
-        if focused is None or focused == 0:
-            self.hide()
-        elif not self.get_visible():
-            self.show_all()
-            self.move(0, 0)
+            for css_class, enabled in (
+                ("active", number == focused),
+                ("urgent", number != focused and number in state["urgent"]),
+            ):
+                if enabled:
+                    context.add_class(css_class)
+                else:
+                    context.remove_class(css_class)
+        self.move(state["x"], state["y"])
+        self.show_all()
 
 
 WorkspaceButtons()

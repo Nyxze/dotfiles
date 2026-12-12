@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+"""Route Mint workspaces and prepare splits for new tiled windows."""
+
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import select
+import signal
+import subprocess
+import sys
+import time
+
+
+WORKSPACES = range(6)
+INTERNAL_OUTPUT = re.compile(r"^(edp|lvds|dsi)(?:[-0-9]|$)", re.IGNORECASE)
+
+
+def i3(*args):
+    return json.loads(subprocess.check_output(["i3-msg", "-r", *args], text=True))
+
+
+def dispatch(commands):
+    if not commands:
+        return True
+    result = subprocess.run(["i3-msg", "-q", "; ".join(commands)])
+    return result.returncode == 0
+
+
+def workspace_outputs(outputs):
+    active = [output for output in outputs if output["active"]]
+    if not active:
+        return {}
+    laptop = next((output for output in active if INTERNAL_OUTPUT.match(output["name"])), None)
+    candidates = [output for output in active if output is not laptop] or active
+    main = next((output for output in candidates if output["primary"]), candidates[0])
+    secondary = laptop or next((output for output in active if output is not main), main)
+    return {number: (secondary if number == 0 else main)["name"] for number in WORKSPACES}
+
+
+def workspace_moves(workspaces, targets):
+    return [
+        f'[con_id={workspace["id"]}] move workspace to output {json.dumps(targets[workspace["num"]])}'
+        for workspace in workspaces
+        if workspace["num"] in targets and workspace["output"] != targets[workspace["num"]]
+    ]
+
+
+def tiling_command(node):
+    if node.get("layout") in ("tabbed", "stacked"):
+        return None
+    if node["type"] == "workspace":
+        if node["num"] not in WORKSPACES:
+            return None
+    elif node.get("fullscreen_mode"):
+        return None
+    if node.get("focused") and node.get("window"):
+        rect = node["rect"]
+        direction = "h" if rect["width"] >= rect["height"] else "v"
+        return f'[con_id={node["id"]}] split {direction}'
+    for child in node["nodes"]:
+        command = tiling_command(child)
+        if command:
+            return command
+    return None
+
+
+def prepare_laptop_workspace(workspaces, targets):
+    if not targets or targets[0] == targets[1]:
+        return []
+    laptop = targets[0]
+    native = next((ws for ws in workspaces if ws["num"] == 0), None)
+    if native is None:
+        return [f"focus output {json.dumps(laptop)}", "workspace number 0"]
+
+    commands = workspace_moves([native], targets)
+    visible = next((ws for ws in workspaces if ws["visible"] and ws["output"] == laptop), None)
+    if visible is None or visible["num"] in range(1, 6):
+        commands.append("workspace number 0")
+    return commands
+
+
+def reconcile(previous_focus):
+    targets = workspace_outputs(i3("-t", "get_outputs"))
+    workspaces = i3("-t", "get_workspaces")
+    focused = next((workspace for workspace in workspaces if workspace["focused"]), None)
+    placement = prepare_laptop_workspace(workspaces, targets)
+    if placement:
+        dispatch(placement)
+        workspaces = i3("-t", "get_workspaces")
+
+    commands = workspace_moves(workspaces, targets)
+    restore = previous_focus or focused
+    if restore and (placement or commands or not focused or restore["name"] != focused["name"]):
+        target = targets.get(restore["num"])
+        if target:
+            commands.append(f"focus output {json.dumps(target)}")
+        commands.append(f'workspace {json.dumps(restore["name"])}')
+    dispatch(commands)
+
+
+def select_workspace(number, move):
+    targets = workspace_outputs(i3("-t", "get_outputs"))
+    if number not in targets:
+        return False
+    if move and not dispatch([f"move container to workspace number {number}"]):
+        return False
+    workspaces = i3("-t", "get_workspaces")
+    workspace = next((workspace for workspace in workspaces if workspace["num"] == number), None)
+    commands = workspace_moves([workspace], targets) if workspace else []
+    if move and commands:
+        focused = next((ws for ws in workspaces if ws["focused"]), None)
+        if focused:
+            commands.append(f'workspace {json.dumps(focused["name"])}')
+    if not move:
+        if workspace is None:
+            commands.append(f"focus output {json.dumps(targets[number])}")
+        commands.append(f"workspace number {number}")
+    return dispatch(commands)
+
+
+def event_batches(stream):
+    pending = b""
+    while chunk := stream.read1(65536):
+        pending += chunk
+        # i3 can report a workspace focus change before the RandR event that
+        # caused it. Read both before accepting a new focused workspace.
+        deadline = time.monotonic() + 0.035
+        while select.select([stream], [], [], max(0, deadline - time.monotonic()))[0]:
+            chunk = stream.read1(65536)
+            if not chunk:
+                break
+            pending += chunk
+            if time.monotonic() >= deadline:
+                break
+        *lines, pending = pending.split(b"\n")
+        yield [json.loads(line) for line in lines if line]
+
+
+def watch(lock):
+    relevant = {"focus", "new", "close", "move", "floating", "fullscreen_mode", "unspecified"}
+    with subprocess.Popen(
+        ["i3-msg", "-r", "-t", "subscribe", "-m", '["output", "workspace", "window", "binding"]'],
+        stdout=subprocess.PIPE,
+    ) as subscription:
+        try:
+            focused = update(lock, True, None)
+            for batch in event_batches(subscription.stdout):
+                changes = {event.get("change") for event in batch}
+                resized = any(event.get("binding", {}).get("command", "").startswith("resize ")
+                              for event in batch)
+                if relevant & changes or resized:
+                    focused = update(lock, "unspecified" in changes, focused)
+        finally:
+            subscription.terminate()
+    return subscription.returncode in (0, -signal.SIGTERM)
+
+
+def update(lock, outputs_changed, focused):
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    try:
+        if outputs_changed:
+            reconcile(focused)
+        command = tiling_command(i3("-t", "get_tree"))
+        if command:
+            dispatch([command])
+        return next((ws for ws in i3("-t", "get_workspaces") if ws["focused"]), None)
+    finally:
+        fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    subparsers = parser.add_subparsers(dest="action", required=True)
+    subparsers.add_parser("watch")
+    for action in ("select", "move"):
+        subparsers.add_parser(action).add_argument("number", type=int, choices=WORKSPACES)
+    args = parser.parse_args()
+    runtime = Path(os.environ.get("XDG_RUNTIME_DIR", Path.home() / ".cache"))
+    runtime.mkdir(parents=True, exist_ok=True)
+    with (runtime / "i3-desktop.lock").open("a") as lock:
+        if args.action == "watch":
+            with (runtime / "i3-desktop-watch.lock").open("a") as watcher:
+                try:
+                    fcntl.flock(watcher, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    return 0
+                signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+                return not watch(lock)
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return not select_workspace(args.number, args.action == "move")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

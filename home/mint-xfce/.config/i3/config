@@ -6,18 +6,7 @@ set $ws3 3
 set $ws4 4
 set $ws5 5
 
-# Keep the Mint/i3 session's workspace layout aligned with Hyprland: Super+0
-# is the laptop workspace and Super+1…5 belong to an external display.
-# i3 selects the first active XRandR output in this list, so this covers every
-# external connector exposed by this machine without a watcher or polling.
-set $laptop_output eDP
-set $external_outputs HDMI-A-0 DisplayPort-0 DisplayPort-1 DisplayPort-2 DisplayPort-3 DisplayPort-4 DisplayPort-5 DisplayPort-6
-workspace $ws0 output $laptop_output
-workspace $ws1 output $external_outputs
-workspace $ws2 output $external_outputs
-workspace $ws3 output $external_outputs
-workspace $ws4 output $external_outputs
-workspace $ws5 output $external_outputs
+set $desktop ~/.local/scripts/i3-desktop
 
 font pango:JetBrainsMono Nerd Font 10
 
@@ -44,15 +33,15 @@ focus_follows_mouse no
 # Repeating Super+<number> must leave the current workspace unchanged.
 workspace_auto_back_and_forth no
 
-# Xfce still owns the session services; i3 owns the visible panel in this
-# session. xfdesktop's desktop window otherwise floats above tiled clients.
+# Keep the native Xfce tray while i3 manages workspaces and windows.
+# xfdesktop's desktop window would otherwise float above tiled clients.
 # Xfce assigns bare Super to its menu by default, preventing i3 shortcuts.
 exec --no-startup-id xfconf-query -c xfce4-keyboard-shortcuts -p /commands/custom/Super_L -r
 exec_always --no-startup-id xfdesktop --quit
-exec_always --no-startup-id xfce4-panel --quit
 exec_always --no-startup-id feh --bg-fill ~/.config/theme/greeter.png
 exec_always --no-startup-id xsetroot -cursor_name left_ptr
-# Quickshell owns the single reserved top bar on every XRandR output.
+exec_always --no-startup-id $desktop watch
+exec_always --no-startup-id ~/.local/scripts/i3-workspace-panel-watchdog
 
 exec --no-startup-id sh -c 'export I3SOCK="$(i3 --get-socketpath)"; exec "$HOME/.nix-profile/bin/qs" -c endfield'
 
@@ -80,27 +69,27 @@ bindsym $mod+F4 kill
 # Hyprland uses Super + mouse drag for window manipulation. i3 mirrors that
 # for moving tiled/floating windows and resizing floating windows; tiled
 # containers are resized directly with these bindings (or by dragging a border).
-bindsym $mod+Ctrl+h resize shrink width 5 ppt or 10 px
-bindsym $mod+Ctrl+j resize grow height 5 ppt or 10 px
-bindsym $mod+Ctrl+k resize shrink height 5 ppt or 10 px
-bindsym $mod+Ctrl+l resize grow width 5 ppt or 10 px
-bindsym $mod+Ctrl+Left resize shrink width 5 ppt or 10 px
-bindsym $mod+Ctrl+Down resize grow height 5 ppt or 10 px
-bindsym $mod+Ctrl+Up resize shrink height 5 ppt or 10 px
-bindsym $mod+Ctrl+Right resize grow width 5 ppt or 10 px
+bindsym $mod+Ctrl+h resize shrink width 10 px or 5 ppt
+bindsym $mod+Ctrl+j resize grow height 10 px or 5 ppt
+bindsym $mod+Ctrl+k resize shrink height 10 px or 5 ppt
+bindsym $mod+Ctrl+l resize grow width 10 px or 5 ppt
+bindsym $mod+Ctrl+Left resize shrink width 10 px or 5 ppt
+bindsym $mod+Ctrl+Down resize grow height 10 px or 5 ppt
+bindsym $mod+Ctrl+Up resize shrink height 10 px or 5 ppt
+bindsym $mod+Ctrl+Right resize grow width 10 px or 5 ppt
 
-bindsym $mod+0 workspace number $ws0
-bindsym $mod+1 workspace number $ws1
-bindsym $mod+2 workspace number $ws2
-bindsym $mod+3 workspace number $ws3
-bindsym $mod+4 workspace number $ws4
-bindsym $mod+5 workspace number $ws5
-bindsym $mod+Shift+0 move container to workspace number $ws0
-bindsym $mod+Shift+1 move container to workspace number $ws1
-bindsym $mod+Shift+2 move container to workspace number $ws2
-bindsym $mod+Shift+3 move container to workspace number $ws3
-bindsym $mod+Shift+4 move container to workspace number $ws4
-bindsym $mod+Shift+5 move container to workspace number $ws5
+bindsym $mod+0 exec --no-startup-id $desktop select $ws0
+bindsym $mod+1 exec --no-startup-id $desktop select $ws1
+bindsym $mod+2 exec --no-startup-id $desktop select $ws2
+bindsym $mod+3 exec --no-startup-id $desktop select $ws3
+bindsym $mod+4 exec --no-startup-id $desktop select $ws4
+bindsym $mod+5 exec --no-startup-id $desktop select $ws5
+bindsym $mod+Shift+0 exec --no-startup-id $desktop move $ws0
+bindsym $mod+Shift+1 exec --no-startup-id $desktop move $ws1
+bindsym $mod+Shift+2 exec --no-startup-id $desktop move $ws2
+bindsym $mod+Shift+3 exec --no-startup-id $desktop move $ws3
+bindsym $mod+Shift+4 exec --no-startup-id $desktop move $ws4
+bindsym $mod+Shift+5 exec --no-startup-id $desktop move $ws5
 
 bindsym $mod+Tab exec ~/.nix-profile/bin/qs -c endfield ipc call overview next
 bindsym $mod+Shift+Tab exec ~/.nix-profile/bin/qs -c endfield ipc call overview previous

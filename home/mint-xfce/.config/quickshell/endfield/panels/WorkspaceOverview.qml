@@ -1,5 +1,6 @@
 import ".."
 import "../components"
+import Quickshell
 import Quickshell.Io
 import Quickshell.I3
 import QtQuick
@@ -58,11 +59,8 @@ Panel {
     }
 
     function accept() {
-        const workspace = workspaceAt(selectedIndex);
-        if (workspace)
-            workspace.activate();
-        else
-            I3.dispatch("workspace number " + workspaceNames[selectedIndex]);
+        Quickshell.execDetached([Quickshell.env("HOME") + "/.local/scripts/i3-desktop",
+            "select", workspaceNames[selectedIndex]]);
         closePanel();
     }
 

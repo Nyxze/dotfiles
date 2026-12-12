@@ -5,13 +5,16 @@ import ctypes
 import fcntl
 import json
 import os
+from pathlib import Path
 import re
 import select
 import signal
 import subprocess
 import sys
 
-PANEL_LINE = re.compile(r'^\s*(0x[0-9a-fA-F]+) "xfce4-panel": .*? (\d+)x(\d+)\+')
+PANEL_LINE = re.compile(
+    r'^\s*(0x[0-9a-fA-F]+) "xfce4-panel": .*? (\d+)x(\d+)\S+\s+\+(-?\d+)\+(-?\d+)'
+)
 CHILD_LINE = re.compile(r'^     (0x[0-9a-fA-F]+) .*? (\d+)x(\d+)\+(-?\d+)\+(-?\d+)')
 MINT_PLUGINS = [1, 2, 14, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
 
@@ -28,7 +31,7 @@ def panel_window():
     for line in tree.splitlines():
         match = PANEL_LINE.match(line)
         if match and int(match[2]) >= 200 and 20 <= int(match[3]) <= 100:
-            panels.append((int(match[1], 16), int(match[2]), int(match[3])))
+            panels.append((int(match[1], 16), *map(int, match.groups()[1:])))
     # Leave an unexpected custom panel layout alone.
     return panels[0] if len(panels) == 1 else None
 
@@ -59,19 +62,20 @@ def tray_start(panel, plugin):
         match = CHILD_LINE.match(line)
         if match and int(match[1], 16) == plugin:
             width, height, x, y = map(int, match.groups()[1:])
-            if width > 1 and height > 1 and x >= 0 and y >= 0:
+            if width > 0 and height > 1 and x >= 0 and y >= 0:
                 return x
     return None
 
 
-def workspace_zero_visible():
-    result = subprocess.run(["i3-msg", "-t", "get_workspaces"],
-                            capture_output=True, text=True, check=True)
-    return any(ws["visible"] and ws["name"] == "0"
-               for ws in json.loads(result.stdout))
+def i3_state(kind):
+    return json.loads(subprocess.check_output(["i3-msg", "-r", "-t", kind], text=True))
 
 
 def xfconf(path, value):
+    if value is None:
+        subprocess.run(["xfconf-query", "-c", "xfce4-panel", "-p", path, "-r"],
+                       check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return
     value_type = ("bool" if isinstance(value, bool) else
                   "uint" if isinstance(value, int) else "string")
     subprocess.run(["xfconf-query", "-c", "xfce4-panel", "-p", path,
@@ -86,30 +90,46 @@ def xfconf_read(path):
     return result.stdout.strip() if result.returncode == 0 else None
 
 
-class PanelBackground:
-    """Match the wallpaper on i3 workspaces, restore the native Mint panel."""
+class PanelSettings:
+    """Apply and restore the panel settings for the i3 session."""
 
+    OUTPUT = "/panels/panel-1/output-name"
+    POSITION = "/panels/panel-1/position"
+    STRUTS = "/panels/panel-1/enable-struts"
     STYLE = "/panels/panel-1/background-style"
     RGBA = "/panels/panel-1/background-rgba"
     WALLPAPER_RGBA = (11 / 255, 17 / 255, 24 / 255, 1)
 
     def __init__(self):
-        self.state_path = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"),
-                                       "i3-workspace-panel-background.json")
+        state = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
+        state = state / "dotfiles"
+        state.mkdir(parents=True, exist_ok=True)
+        self.state_path = state / "i3-workspace-panel.json"
         recovered = os.path.exists(self.state_path)
         if recovered:
             with open(self.state_path, encoding="utf-8") as saved:
                 original = json.load(saved)
             self.original_style = original["style"]
             self.original_rgba = original["rgba"]
+            self.original_placement = original.get("placement", {
+                self.OUTPUT: None, self.POSITION: "p=10;x=0;y=0", self.STRUTS: True,
+            })
         else:
             original_style = xfconf_read(self.STYLE)
             self.original_style = int(original_style) if original_style is not None else None
             self.original_rgba = self.parse_rgba(xfconf_read(self.RGBA))
-            pending = self.state_path + ".tmp"
+            struts = xfconf_read(self.STRUTS)
+            self.original_placement = {
+                self.OUTPUT: xfconf_read(self.OUTPUT),
+                self.POSITION: xfconf_read(self.POSITION),
+                self.STRUTS: None if struts is None else struts == "true",
+            }
+            pending = self.state_path.with_suffix(".tmp")
             with open(pending, "w", encoding="utf-8") as saved:
-                json.dump({"style": self.original_style, "rgba": self.original_rgba}, saved)
+                json.dump({"style": self.original_style, "rgba": self.original_rgba,
+                           "placement": self.original_placement}, saved)
             os.replace(pending, self.state_path)
+        self.placement = None
         current_rgba = self.parse_rgba(xfconf_read(self.RGBA))
         self.active = (recovered and xfconf_read(self.STYLE) == "1"
                        and current_rgba is not None
@@ -140,6 +160,14 @@ class PanelBackground:
             args.extend(["-t", "double", "-s", str(value)])
         subprocess.run(args, check=True)
 
+    def place(self, output):
+        if self.placement == output:
+            return
+        xfconf(self.OUTPUT, output)
+        xfconf(self.POSITION, "p=6;x=0;y=0")
+        xfconf(self.STRUTS, True)
+        self.placement = output
+
     def update(self, native):
         if self.active == (not native):
             return
@@ -164,6 +192,8 @@ class PanelBackground:
 
     def close(self):
         self.restore()
+        for path, value in self.original_placement.items():
+            xfconf(path, value)
         try:
             os.unlink(self.state_path)
         except FileNotFoundError:
@@ -189,6 +219,13 @@ def configured_mint_panel():
         return False
 
 
+def ensure_native_panel():
+    if subprocess.run(["pgrep", "-x", "xfce4-panel"], stdout=subprocess.DEVNULL).returncode:
+        subprocess.Popen(["xfce4-panel", "--disable-wm-check"],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+
+
 def main():
     lock_path = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"),
                              "i3-workspace-panel.lock")
@@ -198,10 +235,11 @@ def main():
         except BlockingIOError:
             return 0
 
+        ensure_native_panel()
         if not configured_mint_panel():
-            print("i3-workspace-panel: expected the single Mint panel layout",
+            print("i3-workspace-panel: using the native panel for this Xfce layout",
                   file=sys.stderr)
-            return 1
+            return 2
 
         x11 = ctypes.CDLL("libX11.so.6")
         xext = ctypes.CDLL("libXext.so.6")
@@ -231,11 +269,19 @@ def main():
             print("i3-workspace-panel: cannot open X display", file=sys.stderr)
             return 1
 
-        def shape(window, x, width, height):
-            rect = Rectangle(x, 0, width, height)
+        xext.XShapeCombineMask.argtypes = [
+            ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_int,
+            ctypes.c_int, ctypes.c_ulong, ctypes.c_int,
+        ]
+
+        def shape(window, clip=None):
             for kind in (0, 2):  # visible pixels and clickable region
-                xext.XShapeCombineRectangles(display, window, kind, 0, 0,
-                                              ctypes.byref(rect), 1, 0, 0)
+                if clip is None:
+                    xext.XShapeCombineMask(display, window, kind, 0, 0, 0, 0)
+                else:
+                    rect = Rectangle(*clip)
+                    xext.XShapeCombineRectangles(display, window, kind, 0, 0,
+                                                  ctypes.byref(rect), 1, 0, 0)
 
         def i3_container(window):
             """The full-width i3 frame also needs clipping or it paints black."""
@@ -258,64 +304,84 @@ def main():
                 x11.XFree(name)
 
         subscription = None
-        plugin = None
+        buttons = None
+        last_state = None
         container = None
-        container_size = None
-        background = PanelBackground()
+        settings = PanelSettings()
         signal.signal(signal.SIGTERM, lambda _signum, _frame: sys.exit(0))
         try:
-            xfconf("/panels/panel-1/position", "p=6;x=0;y=0")
-            xfconf("/panels/panel-1/enable-struts", True)
             subscription = subprocess.Popen(
-                ["i3-msg", "-t", "subscribe", "-m", '["workspace", "output"]'],
+                ["i3-msg", "-r", "-t", "subscribe", "-m", '["workspace", "output"]'],
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                 text=True, bufsize=1,
             )
             while subscription.poll() is None:
+                workspaces = i3_state("get_workspaces")
+                focused = next((workspace for workspace in workspaces if workspace["focused"]), None)
+                output = next((output for output in i3_state("get_outputs")
+                               if focused and output["active"] and output["name"] == focused["output"]), None)
+                if output:
+                    settings.place(output["name"])
+
+                state = None
                 current = panel_window()
                 if current:
-                    window, width, height = current
+                    window, width, height, x, y = current
                     parent = i3_container(window)
                     if container is not None and container != parent:
-                        shape(container, 0, *container_size)
+                        shape(container)
                     container = parent
-                    container_size = (width, height)
-                    left = tray_start(window, plugin)
-                    if left is None:
-                        plugin = tray_plugin_window()
-                        left = tray_start(window, plugin)
-                    native = workspace_zero_visible()
-                    background.update(native)
-                    if native:
-                        shape(window, 0, width, height)
-                        if container is not None:
-                            shape(container, 0, width, height)
-                    elif left is not None and 0 < left < width:
-                        shape(window, left, width - left, height)
-                        if container is not None:
-                            shape(container, left, width - left, height)
+                    rect = output["rect"] if output else None
+                    left = None
+                    if focused and 1 <= focused["num"] <= 5 and rect:
+                        if (x, y, width) == (rect["x"], rect["y"], rect["width"]):
+                            left = tray_start(window, tray_plugin_window())
+                    if left is not None and 0 < left < width:
+                        clip = (left, 0, width - left, height)
+                        state = {"focused": focused["num"], "x": x, "y": y,
+                                 "urgent": [ws["num"] for ws in workspaces if ws["urgent"]]}
+                        if buttons is None or buttons.poll() is not None:
+                            buttons = subprocess.Popen(
+                                [Path(__file__).with_name("i3-workspace-buttons")],
+                                stdin=subprocess.PIPE, text=True,
+                            )
+                            last_state = None
+                    else:
+                        clip = None
+                    settings.update(clip is None)
+                    shape(window, clip)
+                    if container is not None:
+                        shape(container, clip)
                     x11.XSync(display, 0)
-                elif subprocess.run(["pgrep", "-x", "xfce4-panel"],
-                                    stdout=subprocess.DEVNULL).returncode:
-                    subprocess.Popen(["xfce4-panel", "--disable-wm-check"],
-                                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                     stderr=subprocess.DEVNULL, start_new_session=True)
+                else:
+                    ensure_native_panel()
+                if buttons is not None and state != last_state:
+                    try:
+                        print(json.dumps(state), file=buttons.stdin, flush=True)
+                    except BrokenPipeError:
+                        buttons.wait()
+                        buttons = None
+                    last_state = state
                 ready, _, _ = select.select([subscription.stdout], [], [], 1)
                 if ready and not subscription.stdout.readline():
                     break
         finally:
-            current = panel_window()
-            if current:
-                window, width, height = current
-                shape(window, 0, width, height)
-            if container is not None:
-                shape(container, 0, *container_size)
-            background.close()
-            x11.XSync(display, 0)
-            xfconf("/panels/panel-1/position", "p=10;x=0;y=0")
-            x11.XCloseDisplay(display)
-            if subscription is not None and subscription.poll() is None:
-                subscription.terminate()
+            try:
+                if buttons is not None:
+                    buttons.terminate()
+                    buttons.wait()
+                current = panel_window()
+                if current:
+                    shape(current[0])
+                if container is not None:
+                    shape(container)
+                x11.XSync(display, 0)
+            finally:
+                if subscription is not None and subscription.poll() is None:
+                    subscription.terminate()
+                settings.close()
+                x11.XCloseDisplay(display)
+
         return 0
 
 

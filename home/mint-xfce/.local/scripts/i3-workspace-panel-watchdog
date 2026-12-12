@@ -20,8 +20,10 @@ trap cleanup EXIT
 while i3-msg -t get_version >/dev/null 2>&1; do
     "$panel_script" &
     child=$!
-    wait "$child" || true
+    status=0
+    wait "$child" || status=$?
     child=
+    [ "$status" -eq 2 ] && break
     i3-msg -t get_version >/dev/null 2>&1 || break
     sleep 2
 done
