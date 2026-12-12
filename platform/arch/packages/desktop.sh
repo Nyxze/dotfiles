@@ -4,7 +4,6 @@ DESKTOP_PACMAN_PACKAGES=(
     bluez
     bluez-utils
     brightnessctl
-    capitaine-cursors
     file-roller
     ghostty
     grim
@@ -54,6 +53,7 @@ DESKTOP_PACMAN_PACKAGES=(
 )
 
 DESKTOP_AUR_PACKAGES=(
+    bibata-cursor-theme-bin
     brave-bin
     nautilus-open-any-terminal
     papirus-folders
