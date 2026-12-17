@@ -36,6 +36,6 @@ DESKTOP_APT_PACKAGES=(
     xfce4-screenshooter
     xfce4-session
     xfce4-settings
-    xfdesktop
+    xfdesktop4
     xsecurelock
 )

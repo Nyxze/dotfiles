@@ -153,6 +153,21 @@ set_xfce_helper() {
     mv "$temporary" "$config_file"
 }
 
+# Xfce still starts Thunar from its own entry points: the Ctrl+Alt+F shortcut
+# and the file manager launcher of the native panel (workspace 0).
+set_xfce_file_manager() {
+    local launcher
+
+    xfconf-query -c xfce4-keyboard-shortcuts -p '/commands/custom/<Primary><Alt>f' \
+        -n -t string -s nautilus || true
+    for launcher in "$HOME"/.config/xfce4/panel/launcher-*/*.desktop; do
+        [ -f "$launcher" ] && grep -q '^Exec=thunar' "$launcher" || continue
+        sed -i -e 's|^Exec=thunar |Exec=nautilus |' \
+            -e 's|^Name=Thunar File Manager$|Name=Files|' \
+            -e 's|^Icon=org.xfce.thunar$|Icon=org.gnome.Nautilus|' "$launcher"
+    done
+}
+
 configure_desktop_defaults() {
     set_xfce_helper WebBrowser brave
     set_xfce_helper FileManager nautilus
@@ -162,6 +177,7 @@ configure_desktop_defaults() {
     xdg-mime default brave-browser.desktop x-scheme-handler/https
     xdg-mime default brave-browser.desktop text/html
     xdg-mime default org.gnome.Nautilus.desktop inode/directory
+    set_xfce_file_manager
 
     gsettings set org.gnome.desktop.interface gtk-theme Adwaita
     gsettings set org.gnome.desktop.interface color-scheme prefer-dark

@@ -120,9 +120,13 @@ running() {
 proc_alive() { # proc_alive NAME...
     have pgrep || return 2
     local name
-    for name in "$@"; do pgrep -x "$name" >/dev/null 2>&1 && return 0; done
-    # A wrapped binary (nix) does not carry the plain process name.
-    pgrep -f '(qs|quickshell)( .*)? -c croissant' >/dev/null 2>&1 && return 0
+    for name in "$@"; do
+        pgrep -x "$name" >/dev/null 2>&1 && return 0
+        # A wrapped binary (nix) does not carry the plain process name.
+        case $name in qs|quickshell)
+            pgrep -f '(qs|quickshell)( .*)? -c croissant' >/dev/null 2>&1 && return 0 ;;
+        esac
+    done
     return 1
 }
 
