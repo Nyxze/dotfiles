@@ -179,8 +179,9 @@ configure_desktop_defaults() {
     xdg-mime default org.gnome.Nautilus.desktop inode/directory
     set_xfce_file_manager
     # xfsettingsd applies its own theme names over gsettings. A theme that no
-    # longer exists leaves the native panel with dark text on a dark strip.
-    xfconf-query -c xsettings -p /Net/ThemeName -n -t string -s Adwaita
+    # longer exists leaves the native panel with dark text on a dark strip, and
+    # the dark variant keeps tray menus (nm-applet, Blueman) from opening white.
+    xfconf-query -c xsettings -p /Net/ThemeName -n -t string -s Adwaita-dark
     xfconf-query -c xsettings -p /Net/IconThemeName -n -t string -s croissant
 
     gsettings set org.gnome.desktop.interface gtk-theme Adwaita
