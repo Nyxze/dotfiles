@@ -3,7 +3,9 @@
 set -euo pipefail
 
 NAME=croissant-wallpaper
-DEFAULT=blackhole   # the wallpaper of the login scene, so the lock dissolves into it
+# The wallpaper of the login scene, so the lock dissolves into it. A profile
+# can pick another with CROISSANT_WALLPAPER_DEFAULT.
+DEFAULT=${CROISSANT_WALLPAPER_DEFAULT:-blackhole}
 FALLBACK=wire
 
 usage() {
@@ -79,15 +81,21 @@ session() {
 # --- catalogue --------------------------------------------------------------
 # "name<TAB>path" for each wallpaper: the default first, then "wire", the rest alphabetical.
 catalogue() {
-    local file name ext
+    local file name ext scene
     [ -d "$DIR" ] || return 0
-    for file in "$DIR"/*; do
-        [ -f "$file" ] || continue
-        ext=${file##*.}
-        case ${ext,,} in png|jpg|jpeg|webp) ;; *) continue ;; esac
-        name=$(basename -- "${file%.*}")
-        printf '%s\t%s\n' "$name" "$file"
-    done | LC_ALL=C sort -t "$(printf '\t')" -k1,1 | awk -F '\t' -v first="$DEFAULT" -v second="$FALLBACK" '
+    # The login scene (black hole over the concrete landscape) lives with the
+    # theme assets, since the lock and the greeter read it from there too.
+    scene=$(dirname -- "$DIR")/blackhole-bar-3440x1440.png
+    {
+        for file in "$DIR"/*; do
+            [ -f "$file" ] || continue
+            ext=${file##*.}
+            case ${ext,,} in png|jpg|jpeg|webp) ;; *) continue ;; esac
+            name=$(basename -- "${file%.*}")
+            printf '%s\t%s\n' "$name" "$file"
+        done
+        if [ -f "$scene" ]; then printf 'scene\t%s\n' "$scene"; fi
+    } | LC_ALL=C sort -t "$(printf '\t')" -k1,1 | awk -F '\t' -v first="$DEFAULT" -v second="$FALLBACK" '
         $1 == first { head = $0; next }
         $1 == second { next_ = $0; next }
         { rest[++n] = $0 }

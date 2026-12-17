@@ -43,7 +43,7 @@ exec --no-startup-id sh -c 'for key in Super_L "<Super>e" "<Super>r" "<Super>r/s
 exec_always --no-startup-id xfdesktop --quit
 exec_always --no-startup-id ~/.local/scripts/i3-compositor
 exec --no-startup-id ~/.local/scripts/i3-notifyd
-exec --no-startup-id ~/.local/scripts/croissant-wallpaper apply
+exec --no-startup-id env CROISSANT_WALLPAPER_DEFAULT=scene ~/.local/scripts/croissant-wallpaper apply
 exec --no-startup-id ~/.local/scripts/croissant-nightlight apply
 exec --no-startup-id ~/.local/scripts/croissant-bookmarks
 exec --no-startup-id sh -c 'sleep 4; exec "$HOME/.local/scripts/croissant-welcome"'
