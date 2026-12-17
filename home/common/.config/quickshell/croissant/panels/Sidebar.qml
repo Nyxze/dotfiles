@@ -313,6 +313,12 @@ Panel {
         value: sidebar.shown
     }
 
+    Binding {
+        target: NetworkService
+        property: "watching"
+        value: sidebar.shown
+    }
+
     KeyCatcher {
         id: keyCatcher
         anchors.fill: parent

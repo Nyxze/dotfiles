@@ -13,6 +13,8 @@ ChamferedRect {
     property string glyph: ""
     property string label: ""
     property string sublabel: ""
+    // Up to two short lines of live detail, top right beside the glyph.
+    property string caption: ""
     property bool active: false
     property bool expandable: false
     property bool available: true
@@ -142,7 +144,20 @@ ChamferedRect {
         font: Theme.bodySmall
     }
 
+    Text {
+        anchors.right: tile.expandable ? chevronBox.left : parent.right
+        anchors.top: parent.top
+        anchors.rightMargin: tile.expandable ? Theme.space(1) : Theme.space(3)
+        anchors.topMargin: Theme.space(2)
+        horizontalAlignment: Text.AlignRight
+        text: tile.caption
+        visible: tile.caption !== ""
+        color: Theme.textMuted
+        font: Theme.shortcut
+    }
+
     Rectangle {
+        id: chevronBox
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.rightMargin: Theme.space(1)

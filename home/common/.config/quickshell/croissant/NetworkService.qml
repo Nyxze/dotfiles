@@ -105,6 +105,9 @@ Singleton {
     property var bandAvailable: []
     property bool busy: false
     property bool polling: false
+    // Set by the sidebar while it is open: the rates on the network tile need
+    // the counters sampled even when the network page is not the one showing.
+    property bool watching: false
 
     // The write in flight ("dns" or "band") and the value asked for, so the
     // page can say what is pending next to the control that asked.
@@ -227,6 +230,20 @@ Singleton {
 
     function formatRate(bytesPerSecond) {
         return bytesPerSecond < 0 ? "—" : formatBytes(bytesPerSecond) + "/s";
+    }
+
+    // The two lines of the network tile: empty until a second sample exists.
+    readonly property string rateCaption: root.watching && interfaceName !== "" && rxRate >= 0
+        ? "↓ " + formatRate(rxRate) + "\n↑ " + formatRate(txRate) : ""
+
+    // A sample taken before the panel was last closed would give a rate over
+    // minutes, so a closed panel forgets it.
+    onWatchingChanged: {
+        if (!watching && !polling) {
+            root.rxRate = -1;
+            root.txRate = -1;
+            root.lastSample = null;
+        }
     }
 
     function formatLatency(ms) {
@@ -400,9 +417,17 @@ Singleton {
         running: root.polling
         repeat: true
         triggeredOnStart: true
+        onTriggered: gatewayQuery.running = true
+    }
+
+    // Sampled while the panel is open, on any page, for the tile's rates.
+    Timer {
+        interval: 2000
+        running: root.polling || root.watching
+        repeat: true
+        triggeredOnStart: true
         onTriggered: {
-            gatewayQuery.running = true;
-            if (root.interfaceName !== "")
+            if (root.interfaceName !== "" && !throughputQuery.running)
                 throughputQuery.running = true;
         }
     }

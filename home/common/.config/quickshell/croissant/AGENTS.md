@@ -102,7 +102,7 @@ Nothing eases in a way that delays input.
 
 A closed panel must cost nothing. Anything that polls is gated on the panel
 being open: the sidebar writes `watching` into `ToolsService`, `StatsService`,
-`TlpService` and `NotificationService`, and passes `active` to the head and the
+`TlpService`, `NotificationService` and `NetworkService` (the tile's rates only), and passes `active` to the head and the
 volume block (the peak monitor and the clock). Do not add a `running: true`
 Timer or an infinite animation to anything the panel owns; state read from a
 script is read on opening and after a toggle, not on a clock.

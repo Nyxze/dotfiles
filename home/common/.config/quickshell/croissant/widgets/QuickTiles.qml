@@ -30,6 +30,7 @@ GridLayout {
         glyph: NetworkService.glyph
         label: "Network"
         sublabel: NetworkService.status
+        caption: NetworkService.rateCaption
         // The rail says what a click toggles, the radio, not whether the
         // internet happens to answer.
         active: NetworkService.wifiEnabled
