@@ -5,15 +5,6 @@ vim.lsp.enable 'tsls'
 vim.lsp.enable 'python'
 
 vim.api.nvim_create_autocmd('LspAttach', {
-  callback = function(ev)
-    local client = vim.lsp.get_client_by_id(ev.data.client_id)
-    if client:supports_method 'textDocument/completion' then
-      vim.lsp.completion.enable(true, client.id, ev.buf)
-    end
-  end,
-})
-
-vim.api.nvim_create_autocmd('LspAttach', {
   group = vim.api.nvim_create_augroup('lsp-keybinds', { clear = true }),
   callback = function(ev)
     local builtin = require 'telescope.builtin'
@@ -60,11 +51,10 @@ vim.api.nvim_create_autocmd('LspAttach', {
   end,
 })
 
-vim.cmd 'set completeopt+=noselect'
 vim.diagnostic.config {
   signs = { priority = 9999 },
   underline = true,
-  update_in_insert = true,
+  update_in_insert = false,
 
   -- Show virtual text (inline) only for warnings/info to keep it clean
   virtual_text = false,

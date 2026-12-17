@@ -24,8 +24,13 @@ vim.keymap.set('n', 'Q', '<nop>')
 -- Copy
 vim.keymap.set('x', 'p', '"_dP')
 
--- Diagnostic keymaps
-vim.keymap.set({ 'n', 'i' }, '<C-/>', 'gcc', { desc = '[C]omment selection' })
+-- Comment the line or the selection. Terminals send <C-/> as <C-_>.
+-- remap is required: `gc` is a mapping, not a built-in command.
+for _, lhs in ipairs { '<C-/>', '<C-_>' } do
+  vim.keymap.set('n', lhs, 'gcc', { remap = true, desc = '[C]omment line' })
+  vim.keymap.set('i', lhs, '<C-o>gcc', { remap = true, desc = '[C]omment line' })
+  vim.keymap.set('x', lhs, 'gc', { remap = true, desc = '[C]omment selection' })
+end
 
 -- Exit terminal mode in the builtin terminal with a shortcut that is a bit easier
 -- for people to discover. Otherwise, you normally need to press <C-\><C-n>, which

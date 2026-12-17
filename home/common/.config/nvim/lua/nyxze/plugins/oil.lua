@@ -7,6 +7,8 @@ return {
   },
   opts = {
     default_file_explorer = true,
+    -- Re-render the listing when files are created or removed outside Oil
+    watch_for_changes = true,
     view_options = {
       show_hidden = true,
     },
