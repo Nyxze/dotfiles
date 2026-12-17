@@ -47,6 +47,29 @@ Scope {
         }
     }
 
+    // The window each workspace last held in focus, by workspace name. Hyprland
+    // only reports it when asked, so the strip keeps its own record as focus moves.
+    property var lastFocused: ({})
+
+    function noteFocus() {
+        const top = Hyprland.activeToplevel;
+        if (!top || !top.workspace)
+            return;
+        const next = Object.assign({}, root.lastFocused);
+        next[top.workspace.name] = String(top.address).replace(/^0x/, "");
+        root.lastFocused = next;
+    }
+
+    Connections {
+        target: Hyprland
+
+        function onActiveToplevelChanged() {
+            root.noteFocus();
+        }
+    }
+
+    Component.onCompleted: noteFocus()
+
     // heuristicLookup is a plain call: nothing tells a binding when the
     // desktop entries finish loading, so read their list to depend on it.
     function entryFor(klass) {
@@ -157,7 +180,8 @@ Scope {
                                 const windows = modelData.toplevels ? modelData.toplevels.values : [];
                                 if (windows.length === 0)
                                     return null;
-                                const last = modelData.lastIpcObject ? String(modelData.lastIpcObject.lastwindow || "") : "";
+                                const last = root.lastFocused[modelData.name]
+                                    || (modelData.lastIpcObject ? String(modelData.lastIpcObject.lastwindow || "") : "");
                                 const bare = text => String(text).replace(/^0x/, "");
                                 return windows.find(top => bare(top.address) === bare(last)) || windows[0];
                             }
