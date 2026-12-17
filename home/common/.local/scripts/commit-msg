@@ -10,11 +10,12 @@ if git diff --cached --quiet; then
   exit 1
 fi
 
-ticket=$(git branch --show-current | grep -oE '[A-Z]+-[0-9]+' | head -1 || true)
+ticket=$(git branch --show-current | grep -oiE '[a-z]+-[0-9]+' | head -1 | tr a-z A-Z || true)
 
-claude -p --model haiku < /dev/null "Write ONE git commit message subject line for the staged diff below.
+# no tools, no CLAUDE.md/settings: the nested call must only print the line, not try to run this script itself
+claude -p --model haiku --tools "" --setting-sources "" --disable-slash-commands --no-session-persistence < /dev/null "Write ONE git commit message subject line for the staged diff below.
 Format: type(scope): short imperative description${ticket:+ ($ticket)}
-Scope is the touched package path, as in the recent commits. Max 72 chars, no period, no body.
+Scope is the touched package path, as in the recent commits. Max 72 chars in total including scope and ticket (shorten the description to fit), no period, no body.
 Output only the line.
 
 Recent commits (style reference):
