@@ -6,7 +6,7 @@ base. User files are copied into real directories rather than symlinked.
 ## Layers and deployment
 
 `home/common/` contains configuration shared by both systems.
-`home/arch-hyprland/` contains Hyprland, Waybar, nwg, GTK3/Qt desktop overrides,
+`home/arch-hyprland/` contains Hyprland, nwg, GTK3/Qt desktop overrides, the Croissant top strip,
 and Wayland-only Croissant files. Shared GTK4 application styling lives in
 `home/common/` so applications such as Nautilus render consistently on both
 profiles. `home/mint-xfce/` contains i3 and X11/i3
@@ -14,7 +14,7 @@ Croissant backends. A profile overlays common files at the same relative path.
 
 ```bash
 ./apply-config
-./apply-config --profile arch-hyprland hypr waybar
+./apply-config --profile arch-hyprland hypr quickshell
 ./apply-config --profile arch-hyprland .config/hypr/init.lua
 ./apply-config --profile mint-xfce i3 quickshell
 ./capture-config --profile mint-xfce .config/i3/config
@@ -127,7 +127,7 @@ plays it through Qt Multimedia and falls back to the still, then to the orbit.
 | --- | --- |
 | Hyprland | `hyprctl reload` |
 | i3 | `i3-msg reload` |
-| Waybar | `~/.config/hypr/scripts/refresh.sh` |
+| Top strip | `~/.config/hypr/scripts/refresh.sh` (restarts the Croissant shell) |
 | Quickshell | restart `qs -c croissant` for a clean session |
 | Backdrop shaders | `./scripts/build-shaders.sh` |
 | SDDM greeter | `./scripts/install-system.sh --stage-only` then preview on Arch |

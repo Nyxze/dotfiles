@@ -2,7 +2,7 @@
 
 Quickshell shell shared by Hyprland and i3/Xfce. The common tree holds widgets,
 services, theme, pages, and sidebar UI; each profile supplies compositor
-backends. Arch uses Wayland layer-shell panels alongside Waybar. Mint uses X11
+backends. Arch uses Wayland layer-shell panels, including the top strip (`panels/TopBar.qml`), which replaced Waybar and draws the same three corner-cut plates as Mint's `i3-workspace-buttons`: keep the two in step. Mint uses X11
 panels alongside the native Xfce panel, which remains the fallback for every
 desktop function.
 
@@ -83,7 +83,7 @@ Escape leaves the page before it leaves the panel, and closing resets to
 notifications.
 
 Every page also has a keybind in `home/.config/hypr/keybinds.lua`
-(`SUPER+CTRL+{C,A,M,W,B,D,P}`), and waybar's gear button toggles the panel.
+(`SUPER+CTRL+{C,A,M,W,B,D,P}`), and the gear button of the top strip toggles the panel.
 
 ## Motion and idle cost
 
@@ -392,7 +392,7 @@ Configuration tab is therefore out of reach through QML and needs `pactl` in a
 
 Port *availability* is the one piece of that already handled — see
 `scripts/sink-availability.sh`. Anything that has to write a profile still
-belongs to pavucontrol, which is what waybar's right-click still opens.
+belongs to pavucontrol, which the top strip no longer opens; the sidebar pages replace it.
 
 `Bluetooth` by contrast is complete: adapters expose `enabled` and
 `discovering`, devices expose `connected`, `paired`, `battery` and the

@@ -5,7 +5,7 @@ The repository supports two desktop profiles from one shared base:
 ```text
 home/
   common/                   files shared by both desktops, including GTK4 app styling
-  arch-hyprland/            Hyprland, Waybar, nwg, GTK3/Qt desktop overrides
+  arch-hyprland/            Hyprland, the Croissant top strip, nwg, GTK3/Qt desktop overrides
   mint-xfce/                i3 and X11 Croissant backends
 platform/
   arch/                     pacman/AUR provisioning
@@ -30,7 +30,7 @@ overlay. It keeps the timestamp/checksum guard and never guesses a deletion.
 
 ```bash
 ./apply-config
-./apply-config --profile arch-hyprland hypr waybar
+./apply-config --profile arch-hyprland hypr quickshell
 ./apply-config --profile mint-xfce i3 quickshell
 ./capture-config --profile mint-xfce .config/i3/config
 ```
@@ -77,7 +77,7 @@ tmux session launcher.
 
 ## Desktop boundaries
 
-Arch owns Hyprland, Waybar, nwg utilities, GTK3/Qt desktop styling, and the
+Arch owns Hyprland, the Croissant top strip (Waybar is no longer started), nwg utilities, GTK3/Qt desktop styling, and the
 Wayland implementations of Croissant panels, notifications, lock screen,
 display handling, workspace previews, and window groups.
 

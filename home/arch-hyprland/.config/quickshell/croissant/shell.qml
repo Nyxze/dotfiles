@@ -20,6 +20,8 @@ ShellRoot {
 
     GroupBars {}
 
+    TopBar {}
+
     Lock {
         id: lockScreen
     }

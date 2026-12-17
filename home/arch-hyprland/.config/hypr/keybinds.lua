@@ -14,7 +14,7 @@ hl.bind(mod .. " + F1", hl.dsp.exec_cmd("qs -c croissant ipc call shortcuts togg
 hl.bind(mod .. " + ALT + S", hl.dsp.exec_cmd("pkill -x orca || uwsm app -- orca")) -- Screen reader
 
 -- ## Windows
-hl.bind(mod .. " + R", hl.dsp.exec_cmd(scripts .. "/refresh.sh")) -- Reload Hyprland and Waybar
+hl.bind(mod .. " + R", hl.dsp.exec_cmd(scripts .. "/refresh.sh")) -- Reload Hyprland and the shell
 hl.bind(mod .. " + F4", hl.dsp.window.close()) -- Close window
 hl.bind(mod .. " + SHIFT + F4", hl.dsp.exec_cmd(scripts .. "/kill-current.sh")) -- Force-kill window
 hl.bind(mod .. " + P", hl.dsp.window.pseudo()) -- Pseudo-tile
