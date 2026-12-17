@@ -1,9 +1,24 @@
 #!/bin/sh
 # Keep xfce4-notifyd as the notification server, but draw its toasts with the
 # shell's plate and park them bottom-right, clear of the top strip.
+#
+# The Xfce session autostarts its own, unthemed xfce4-notifyd a few seconds
+# after i3 starts, and whichever instance registers first owns the bus name.
+# Replace any instance that does not carry the theme until ours holds it.
 xfconf-query -c xfce4-notifyd -p /notify-location -s bottom-right >/dev/null 2>&1
-pkill -x xfce4-notifyd 2>/dev/null
-sleep 0.5
 bin=$(ls /usr/lib/*/xfce4/notifyd/xfce4-notifyd 2>/dev/null | head -n 1)
 [ -n "$bin" ] || exit 0
-GTK_THEME=Croissant setsid "$bin" >/dev/null 2>&1 &
+
+themed() {
+    pid=$(pgrep -xn xfce4-notifyd) || return 1
+    tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | grep -qx 'GTK_THEME=Croissant'
+}
+
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    if ! themed; then
+        pkill -x xfce4-notifyd 2>/dev/null
+        sleep 0.5
+        GTK_THEME=Croissant setsid "$bin" >/dev/null 2>&1 &
+    fi
+    sleep 2.5
+done
