@@ -125,7 +125,9 @@ the theme is copied into `/usr/share/sddm/themes`.
 The login scene (lock screen and greeter) is a black hole rendered ahead of
 time: `./scripts/build-blackhole.sh` bakes the gas with Blender, bends the light
 with `scripts/blackhole/bh.c` and encodes a loop into `~/.config/theme/scenes/`
-(generated, never committed; the still `wallpapers/blackhole.jpg` is). QML
+(generated; the rendered loop and its still are committed once as a seed so a
+machine without Blender has the scene, and listed in `apply-config-ignore` so a
+local rebuild is never overwritten). QML
 plays it through Qt Multimedia and falls back to the still, then to the orbit.
 
 ## Reloading and validation

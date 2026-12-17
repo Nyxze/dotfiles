@@ -7,7 +7,7 @@
 # Blender bakes the gas of the accretion disc, scripts/blackhole/bh.c bends the
 # light through it and writes the frames, ffmpeg encodes a seamless loop. The
 # output goes to ~/.config/theme/scenes/ (blackhole.mp4 and blackhole.jpg); both
-# are generated, never committed. The render is heavy: it runs niced on half
+# are generated; the repository carries one render as a seed (see apply-config-ignore). The render is heavy: it runs niced on half
 # of the cores, about half an hour for the loop and seconds for the still.
 set -euo pipefail
 

@@ -3,3 +3,6 @@
 # a file only when it is missing and never compares, overwrites or removes it;
 # capture-config never reads it.
 .config/btop/btop.conf
+.config/theme/scenes/blackhole-closeup.mp4
+.config/theme/scenes/blackhole-closeup.jpg
+.config/theme/scenes/blackhole-closeup.source
