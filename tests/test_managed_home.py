@@ -39,6 +39,7 @@ class ManagedHome(unittest.TestCase):
     def run_command(self, command, *arguments):
         environment = os.environ.copy()
         environment["HOME"] = str(self.home)
+        environment["XDG_STATE_HOME"] = str(self.home / ".local/state")
         return subprocess.run(
             [str(self.repo / command), "--profile", "arch-hyprland", *arguments],
             env=environment,
@@ -145,6 +146,45 @@ class ManagedHome(unittest.TestCase):
         result = self.run_command("apply-config", "example", ".config/example/missing")
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse((self.home / ".config/example/common").exists())
+
+    def test_multiple_exact_paths_in_one_deploy(self):
+        result = self.run_command(
+            "apply-config", ".config/example/common", ".config/example/profile"
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual((self.home / ".config/example/common").read_text(), "common\n")
+        self.assertEqual((self.home / ".config/example/profile").read_text(), "profile\n")
+
+    def test_dry_run_reports_plan_without_writing_files_or_state(self):
+        self.assertEqual(self.run_command("apply-config", "example").returncode, 0)
+        state = self.home / ".local/state/dotfiles/deployed-files/arch-hyprland"
+        original_state = state.read_bytes()
+        self.common_file.write_text("updated\n")
+        self.profile_file.unlink()
+        self.profile_file.with_name("new").write_text("new\n")
+
+        result = self.run_command("apply-config", "--dry-run", "example")
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Would copy .config/example/common", result.stdout)
+        self.assertIn("Would copy .config/example/new", result.stdout)
+        self.assertIn("Would remove .config/example/profile", result.stdout)
+        self.assertEqual((self.home / ".config/example/common").read_text(), "common\n")
+        self.assertEqual((self.home / ".config/example/profile").read_text(), "profile\n")
+        self.assertFalse((self.home / ".config/example/new").exists())
+        self.assertEqual(state.read_bytes(), original_state)
+
+    def test_dry_run_rejects_live_changes(self):
+        self.assertEqual(self.run_command("apply-config", "example").returncode, 0)
+        live_file = self.home / ".config/example/common"
+        live_file.write_text("live change\n")
+        self.common_file.write_text("repository change\n")
+
+        result = self.run_command("apply-config", "--dry-run", "example")
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("last synchronized copy", result.stdout)
+        self.assertEqual(live_file.read_text(), "live change\n")
 
     def test_mint_profile_deploy_is_idempotent(self):
         environment = os.environ.copy()

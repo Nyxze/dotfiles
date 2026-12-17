@@ -24,12 +24,9 @@ user to open or restore it instead of editing live configuration.
    discard either version silently.
 3. Edit the owning repository file. Create new files there. Never edit a managed
    live path directly, even for a temporary test or an urgent fix.
-4. Apply only the intended paths with
-   `./apply-config --profile PROFILE .config/path/to/file`. Use a component name
-   only when every file in that component belongs to the change. The command
-   refuses an overwrite when a live file differs from the last synchronized
-   copy. Do not use `--force` without the user's explicit choice to discard
-   that version.
+4. Preview and apply the intended paths using the commands below. Resolve
+   any reported divergence before applying. Use `--force` only when the user
+   explicitly chooses to discard the conflicting version.
 5. Confirm the source and deployed files match. Check the dependent service and
    behavior; a successful copy alone is insufficient. Follow the
    [interactive operations rules](operations.md) for input and UI checks.
@@ -38,6 +35,28 @@ user to open or restore it instead of editing live configuration.
    running after the command session ends.
 6. Finish through the [Git workflow](git.md). The change is complete when
    the source is synchronized and the current machine runs that source.
+
+## Preview and apply
+
+```bash
+./apply-config --profile mint-xfce --dry-run .config/i3/config .local/scripts/i3-wallpaper
+./apply-config --profile mint-xfce .config/i3/config .local/scripts/i3-wallpaper
+```
+
+Paths are relative to the target user's home directory. Use exact paths when
+deploying part of a component. A component name such as `i3` selects the full
+component. Omitting all paths selects the whole profile.
+
+A dry run checks the same conflicts as deployment and lists the proposed copies
+and removals. Both the home directory and the deployment manifest are read-only
+during the preview. The commands return a nonzero status if a selected file
+conflicts with the last synchronized copy.
+
+Before changing a work machine's desktop or lock screen, back up the selected
+live files, generated assets that will be replaced, and the profile manifest
+under `${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/deployed-files/`.
+Record which selected paths are absent so rollback can remove the files the
+deployment creates. Verify that the backup can be read before applying.
 
 Shared instructions and personal skills are exceptions to the copied `home/`
 layers. Edit their sources under `.agents/`; link them to each agent and check the links

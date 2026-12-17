@@ -51,14 +51,16 @@ detect_profile() {
 
 usage() {
     cat <<'EOF'
-Usage: apply-config|capture-config [--profile PROFILE] [--force] [COMPONENT|RELATIVE_PATH ...]
+Usage: apply-config [--profile PROFILE] [--dry-run] [--force] [COMPONENT|RELATIVE_PATH ...]
+       capture-config [--profile PROFILE] [--force] [COMPONENT|RELATIVE_PATH ...]
 
 Apply common files followed by PROFILE, or capture live changes into the layer
 that owns them. PROFILE defaults to the detected distribution. Components are
 top-level configuration names such as quickshell, hypr, i3, or scripts. Paths
 are relative to the home directory, such as .config/hypr/init.lua. Changes that
 diverge from the last synchronized copy stop the entire operation unless
---force is supplied.
+--force is supplied. Use --dry-run to check for conflicts and list the files
+apply-config would copy or remove.
 EOF
 }
 
@@ -74,7 +76,9 @@ selected() {
 mark_seen() {
     local component="$1" relative="$2" filter
     for filter in "${FILTERS[@]}"; do
-        { [ "$filter" = "$component" ] || [ "$filter" = "$relative" ]; } && SEEN["$filter"]=1
+        if [ "$filter" = "$component" ] || [ "$filter" = "$relative" ]; then
+            SEEN["$filter"]=1
+        fi
     done
 }
 
@@ -205,17 +209,24 @@ run_deploy() {
     validate_filters "$profile" || failed=1
     [ "$failed" -eq 0 ] || return 1
 
-    hash_selected_sources sources source_hashes
+    if [ "$DRY_RUN" -eq 0 ]; then
+        hash_selected_sources sources source_hashes
+    fi
 
     for relative in "${!sources[@]}"; do
         component=$(component_for "$relative")
         selected "$component" "$relative" || continue
         source=${sources[$relative]}
         destination="$HOME/$relative"
-        mkdir -p "$(dirname "$destination")"
         if [ ! -e "$destination" ] || ! cmp -s "$source" "$destination"; then
+            if [ "$DRY_RUN" -eq 1 ]; then
+                printf 'Would copy %s (%s)\n' "$relative" "${layers[$relative]}"
+                continue
+            fi
+            mkdir -p "$(dirname "$destination")"
             rsync -a "$source" "$destination"
         fi
+        [ "$DRY_RUN" -eq 1 ] && continue
         if ! cmp -s "$source" "$destination"; then
             echo "✗ $component: $relative was not copied correctly." >&2
             return 1
@@ -233,12 +244,18 @@ run_deploy() {
             unset 'next[$relative]'
             continue
         fi
+        if [ "$DRY_RUN" -eq 1 ]; then
+            printf 'Would remove %s\n' "$relative"
+            continue
+        fi
         rm -f -- "$destination"
         unset 'next[$relative]'
         echo "✓ removed $component: $relative"
     done
 
-    write_state "$state_file" next
+    if [ "$DRY_RUN" -eq 0 ]; then
+        write_state "$state_file" next
+    fi
 }
 
 run_capture() {
@@ -291,11 +308,19 @@ run_managed_home() {
     shift 2
 
     FORCE=0
+    DRY_RUN=0
     FILTERS=()
     declare -gA SEEN=()
     while [ "$#" -gt 0 ]; do
         case "$1" in
             --force) FORCE=1 ;;
+            --dry-run)
+                if [ "$direction" != deploy ]; then
+                    echo "Use --dry-run with apply-config." >&2
+                    return 2
+                fi
+                DRY_RUN=1
+                ;;
             --profile)
                 shift
                 [ "$#" -gt 0 ] || { echo "--profile needs a value." >&2; return 2; }
