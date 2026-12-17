@@ -1,0 +1,451 @@
+#!/usr/bin/env python3
+"""Croissant system menu: a hierarchical rofi menu.
+
+    croissant-menu              top level
+    croissant-menu capture      open a submenu directly (apps capture style setup system)
+    croissant-menu --print      dump the whole menu tree as JSON, without running anything
+
+The tree is data (TREE below). Rendering (choose/render) and dispatch
+(execute) never name an entry, so adding one is a one-line change to the table.
+Esc goes up one level and closes at the top.
+"""
+
+import argparse
+import json
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+from dataclasses import dataclass, field
+from xml.sax.saxutils import escape
+
+THEME = os.environ.get("CROISSANT_MENU_THEME", "croissant-menu")  # a name or a .rasi path
+TITLE = "Menu"
+GLYPH_FONT = "NotoMono Nerd Font Mono"  # fixed-width cells keep the labels aligned
+MUTED = "#8A99A6"
+SIBLING_DIR = os.path.dirname(os.path.realpath(__file__))
+
+
+# --- the data model ---------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Act:
+    """What an entry does. `kind` selects the executor; `args` is its payload."""
+
+    kind: str
+    args: tuple = ()
+    delay: float = 0.0  # let rofi leave the screen before a capture starts
+
+
+def go(menu):
+    return Act("menu", (menu,))
+
+
+def run(*argv, delay=0.0):
+    return Act("run", argv, delay)
+
+
+def term(*argv):
+    return Act("term", argv)
+
+
+def qs(*args):
+    return Act("qs", args)
+
+
+def session(name):
+    return Act("session", (name,))
+
+
+@dataclass(frozen=True)
+class Probe:
+    """Live state read from a command, so a label is never a guess.
+
+    `override` maps the command's output to replacements for label/glyph and
+    a `flag` ("active" = informational colour, "urgent" = live/danger).
+    `badge` maps the output to a short dim suffix.
+    """
+
+    argv: tuple
+    override: dict = field(default_factory=dict)
+    badge: dict = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Item:
+    id: str
+    label: str
+    glyph: str
+    act: Act
+    probe: Probe = None
+    confirm: str = ""  # non-empty: ask "<confirm>?" in a second level first
+    flag: str = ""  # static "urgent" for destructive entries
+
+
+@dataclass(frozen=True)
+class Source:
+    """Entries produced by a command, one per output line."""
+
+    argv: tuple
+    glyph: str
+    act: tuple  # argv template; "{}" is replaced by the line
+    current: tuple = ()  # command printing the line to mark as active
+
+
+@dataclass(frozen=True)
+class Menu:
+    title: str
+    items: tuple = ()
+    source: Source = None
+
+
+# Nerd Font (Material Design) glyphs.
+G = {
+    "apps": "\U000F003B", "capture": "\U000F0100", "style": "\U000F03D8", "setup": "\U000F0493",
+    "system": "\U000F0425", "update": "\U000F06B0", "about": "\U000F02FC",
+    "region": "\U000F0489", "window": "\U000F08C6", "screen": "\U000F0E51",
+    "record": "\U000F044A", "stop": "\U000F04DB", "picker": "\U000F01FE",
+    "wallpaper": "\U000F1317", "next": "\U000F04AD", "prev": "\U000F04AE", "list": "\U000F0279",
+    "night": "\U000F0594", "sound": "\U000F057E", "network": "\U000F05A9", "bluetooth": "\U000F00AF",
+    "displays": "\U000F0379", "power": "\U000F0079", "bell": "\U000F009A", "keys": "\U000F030C",
+    "lock": "\U000F033E", "suspend": "\U000F04B2", "logout": "\U000F0343", "restart": "\U000F0709",
+    "shutdown": "\U000F0425", "cancel": "\U000F0156", "image": "\U000F02E9",
+}
+
+TREE = {
+    "main": Menu(TITLE, (
+        Item("apps", "Apps", G["apps"], Act("drun")),
+        Item("capture", "Capture", G["capture"], go("capture")),
+        Item("style", "Style", G["style"], go("style")),
+        Item("setup", "Setup", G["setup"], go("setup")),
+        Item("system", "System", G["system"], go("system")),
+        Item("update", "Update", G["update"], term("croissant-update", "--hold")),
+        Item("about", "About", G["about"], term("croissant-about")),
+    )),
+    "capture": Menu("Capture", (
+        Item("region", "Screenshot region", G["region"], run("croissant-capture", "region", delay=0.25)),
+        Item("window", "Screenshot window", G["window"], run("croissant-capture", "window", delay=0.25)),
+        Item("screen", "Screenshot screen", G["screen"], run("croissant-capture", "screen", delay=0.4)),
+        Item("record", "Record screen", G["record"], run("croissant-record", "toggle", delay=0.25),
+             Probe(("croissant-record", "status"),
+                   {"recording": {"label": "Stop recording", "glyph": G["stop"], "flag": "urgent"}})),
+        Item("picker", "Colour picker", G["picker"], run("croissant-colorpick", delay=0.25)),
+    )),
+    "style": Menu("Style", (
+        Item("wallpaper-next", "Next wallpaper", G["next"], run("croissant-wallpaper", "next")),
+        Item("wallpaper-prev", "Previous wallpaper", G["prev"], run("croissant-wallpaper", "prev")),
+        Item("wallpaper-pick", "Choose wallpaper", G["wallpaper"], go("wallpapers")),
+        Item("nightlight", "Night light", G["night"], run("croissant-nightlight", "toggle"),
+             Probe(("croissant-nightlight", "status"),
+                   {"on": {"flag": "active"}}, {"on": "on", "off": "off"})),
+    )),
+    "wallpapers": Menu("Wallpaper", source=Source(
+        ("croissant-wallpaper", "list"), G["image"], ("croissant-wallpaper", "set", "{}"),
+        ("croissant-wallpaper", "current"))),
+    "setup": Menu("Setup", (
+        Item("sound", "Sound", G["sound"], qs("sidebar", "page", "output")),
+        Item("network", "Network", G["network"], qs("sidebar", "page", "network")),
+        Item("bluetooth", "Bluetooth", G["bluetooth"], qs("sidebar", "page", "bluetooth")),
+        Item("displays", "Displays", G["displays"], qs("sidebar", "page", "displays")),
+        Item("power", "Power", G["power"], qs("sidebar", "page", "power")),
+        Item("notifications", "Notifications", G["bell"], qs("sidebar", "page", "notifications")),
+        Item("keys", "Keybindings", G["keys"], run("croissant-keys")),
+    )),
+    "system": Menu("System", (
+        Item("lock", "Lock", G["lock"], session("lock")),
+        Item("suspend", "Suspend", G["suspend"], run("systemctl", "suspend")),
+        Item("logout", "Log out", G["logout"], session("logout"), confirm="Log out"),
+        Item("restart", "Restart", G["restart"], run("systemctl", "reboot"), confirm="Restart"),
+        Item("shutdown", "Shut down", G["shutdown"], run("systemctl", "poweroff"), confirm="Shut down"),
+    )),
+}
+
+# The few commands that differ per session. Everything else is shared.
+SESSION = {
+    "lock": {
+        "wayland": ("sh", "-c", "qs -c croissant ipc call lock lock || exec hyprlock"),
+        "x11": ("xflock4",),
+    },
+    "logout": {
+        "wayland": ("uwsm", "stop"),
+        "x11": ("xfce4-session-logout", "--logout"),
+    },
+}
+
+# Sidebar pages, the same names `qs ipc call sidebar page` accepts.
+SIDEBAR_PAGES = ("notifications", "clipboard", "output", "input", "network",
+                 "bluetooth", "displays", "calendar", "power")
+
+
+# --- the environment: everything with a side effect --------------------------
+
+
+class Env:
+    def __init__(self):
+        self.wayland = bool(os.environ.get("WAYLAND_DISPLAY"))
+
+    @property
+    def session(self):
+        return "wayland" if self.wayland else "x11"
+
+    def which(self, name):
+        sibling = os.path.join(SIBLING_DIR, name)
+        if os.access(sibling, os.X_OK):
+            return sibling
+        return shutil.which(name)
+
+    def capture(self, argv):
+        """stdout of a command, or None if it is missing or fails."""
+        exe = self.which(argv[0])
+        if not exe:
+            return None
+        try:
+            done = subprocess.run([exe, *argv[1:]], capture_output=True, text=True, timeout=3)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return done.stdout.strip() if done.returncode == 0 else None
+
+    def notify(self, text):
+        if shutil.which("notify-send"):
+            subprocess.run(["notify-send", "-a", "System", "-u", "low",
+                            "-h", "string:x-canonical-private-synchronous:croissant-menu", text])
+
+    def spawn(self, argv, delay=0.0):
+        exe = self.which(argv[0])
+        if not exe:
+            self.notify(f"{argv[0]} is not installed")
+            return False
+        if delay:
+            time.sleep(delay)
+        subprocess.Popen([exe, *argv[1:]], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+        return True
+
+    def qs(self):
+        return shutil.which("qs") or os.path.expanduser("~/.nix-profile/bin/qs")
+
+    def choose(self, rows, crumb, prompt, selected=None, urgent=(), active=()):
+        """Show rows in rofi. Returns the row index, or None on Esc."""
+        if not shutil.which("rofi"):
+            self.notify("rofi is not installed")
+            raise SystemExit(1)
+        crumb_theme = f'textbox-crumb {{ str: "{crumb}"; }}' if crumb else "textbox-crumb { enabled: false; }"
+        cmd = ["rofi", "-dmenu", "-i", "-no-custom", "-markup-rows", "-format", "i",
+               "-matching", "fuzzy", "-sort", "-sorting-method", "fzf", "-no-show-icons",
+               "-theme", THEME, "-theme-str", crumb_theme, "-p", prompt]
+        if selected is not None:
+            cmd += ["-selected-row", str(selected)]
+        if urgent:
+            cmd += ["-u", ",".join(map(str, urgent))]
+        if active:
+            cmd += ["-a", ",".join(map(str, active))]
+        done = subprocess.run(cmd, input="\n".join(rows), capture_output=True, text=True)
+        if done.returncode != 0:
+            if done.returncode == 1:
+                return None
+            raise SystemExit(done.returncode)
+        try:
+            return int(done.stdout.strip())
+        except ValueError:
+            return None
+
+    def terminal(self, argv):
+        title = "croissant-" + os.path.basename(argv[0]).removeprefix("croissant-")
+        # A command that holds the terminal open itself (--hold) needs no second wait.
+        script = shlex.join(argv) if "--hold" in argv else f"{shlex.join(argv)}; printf '\\n'; read -r _"
+        if self.which("ghostty"):
+            return ["ghostty", f"--title={title}", "-e", "sh", "-c", script]
+        if self.which("alacritty"):
+            conf = os.path.expanduser("~/.config/alacritty/croissant.toml")
+            extra = ["--config-file", conf] if os.path.exists(conf) else []
+            return ["alacritty", *extra, "--title", title, "-e", "sh", "-c", script]
+        return ["x-terminal-emulator", "-e", "sh", "-c", script]
+
+    def drun(self):
+        cmd = ["rofi", "-show", "drun", "-theme", "croissant", "-show-icons", "-icon-theme", "Papirus-Dark",
+               "-matching", "fuzzy", "-sort", "-sorting-method", "fzf",
+               "-display-drun", "›", "-drun-display-format", "{name}"]
+        if self.wayland and shutil.which("uwsm"):
+            cmd = ["uwsm", "app", "--", *cmd]
+        return cmd
+
+
+# --- resolving and rendering --------------------------------------------------
+
+
+def confirm_id(menu_id, item_id):
+    return f"confirm/{menu_id}/{item_id}"
+
+
+def resolve(env, menu_id, tree=TREE):
+    """The Menu for an id, building confirm levels and command-fed lists on demand."""
+    if menu_id.startswith("confirm/"):
+        _, parent, item_id = menu_id.split("/", 2)
+        item = next(i for i in tree[parent].items if i.id == item_id)
+        yes = Item(item.id, f"Yes, {item.confirm[:1].lower()}{item.confirm[1:]}", item.glyph,
+                   item.act, flag="urgent")
+        cancel = Item("cancel", "Cancel", G["cancel"], Act("back"))
+        return Menu(f"{item.confirm}?", (cancel, yes))
+    menu = tree[menu_id]
+    if menu.source is None:
+        return menu
+    out = env.capture(menu.source.argv)
+    names = [line for line in (out or "").splitlines() if line.strip()]
+    if out is None:
+        env.notify(f"{menu.source.argv[0]} is unavailable")
+    items = tuple(
+        Item(f"{menu_id}:{name}", name, menu.source.glyph,
+             Act("run", tuple(part.replace("{}", name) for part in menu.source.act)))
+        for name in names)
+    return Menu(menu.title, items, menu.source)
+
+
+def effective(env, item):
+    """(label, glyph, badge, flag) after reading the item's live state."""
+    label, glyph, badge, flag = item.label, item.glyph, "", item.flag
+    if item.probe:
+        state = env.capture(item.probe.argv)
+        change = item.probe.override.get(state, {})
+        label = change.get("label", label)
+        glyph = change.get("glyph", glyph)
+        flag = change.get("flag", flag)
+        badge = item.probe.badge.get(state, "")
+    return label, glyph, badge, flag
+
+
+def same_name(name, current):
+    stem = os.path.splitext(os.path.basename(current))[0]
+    return name in (current, os.path.basename(current), stem)
+
+
+def render(env, menu):
+    """-> (rows, urgent indexes, active indexes)"""
+    rows, urgent, active = [], [], []
+    current = None
+    if menu.source and menu.source.current:
+        current = env.capture(menu.source.current)
+    for index, item in enumerate(menu.items):
+        label, glyph, badge, flag = effective(env, item)
+        if current and same_name(item.label, current):
+            flag = "active"
+        row = f"<span font_family='{GLYPH_FONT}'>{escape(glyph)}</span>  {escape(label)}"
+        if badge:
+            row += f"  <span foreground='{MUTED}'>{escape(badge)}</span>"
+        rows.append(row)
+        if flag == "urgent":
+            urgent.append(index)
+        elif flag == "active":
+            active.append(index)
+    return rows, urgent, active
+
+
+def breadcrumb(env, stack):
+    titles = [resolve_title(env, frame) for frame in stack]
+    return " › ".join(titles[:-1]), titles[-1]
+
+
+def resolve_title(env, menu_id, tree=TREE):
+    if menu_id.startswith("confirm/"):
+        _, parent, item_id = menu_id.split("/", 2)
+        item = next(i for i in tree[parent].items if i.id == item_id)
+        return f"{item.confirm}?"
+    return tree[menu_id].title
+
+
+# --- dispatch -------------------------------------------------------------------
+
+
+def execute(env, act):
+    """Carry out a leaf action. Returns after spawning; the menu is closed by then."""
+    if act.kind == "run":
+        env.spawn(list(act.args), act.delay)
+    elif act.kind == "term":
+        env.spawn(env.terminal(list(act.args)))
+    elif act.kind == "qs":
+        env.spawn([env.qs(), "-c", "croissant", "ipc", "call", *act.args])
+    elif act.kind == "session":
+        env.spawn(list(SESSION[act.args[0]][env.session]))
+    elif act.kind == "drun":
+        env.spawn(env.drun())
+    else:
+        raise ValueError(f"unknown action {act.kind!r}")
+
+
+def navigate(env, start="main", tree=TREE):
+    stack = [start]
+    remembered = {}
+    while stack:
+        menu_id = stack[-1]
+        menu = resolve(env, menu_id, tree)
+        if not menu.items:
+            stack.pop()
+            continue
+        rows, urgent, active = render(env, menu)
+        crumb, prompt = breadcrumb(env, stack)
+        picked = env.choose(rows, crumb, prompt, remembered.get(menu_id), urgent, active)
+        if picked is None:
+            stack.pop()
+            continue
+        item = menu.items[picked]
+        remembered[menu_id] = picked
+        if item.act.kind == "back":
+            stack.pop()
+        elif item.act.kind == "menu":
+            stack.append(item.act.args[0])
+        elif item.confirm and not menu_id.startswith("confirm/"):
+            stack.append(confirm_id(menu_id, item.id))
+        else:
+            execute(env, item.act)
+            return 0
+    return 0
+
+
+# --- the tree as plain data, for tests and for people --------------------------
+
+
+def dump(tree=TREE):
+    def item_data(item):
+        data = {"id": item.id, "label": item.label, "glyph": item.glyph,
+                "action": {"kind": item.act.kind, "args": list(item.act.args)}}
+        if item.act.delay:
+            data["action"]["delay"] = item.act.delay
+        if item.confirm:
+            data["confirm"] = item.confirm
+        if item.probe:
+            data["probe"] = {"argv": list(item.probe.argv), "override": item.probe.override,
+                             "badge": item.probe.badge}
+        return data
+
+    out = {}
+    for menu_id, menu in tree.items():
+        entry = {"title": menu.title, "items": [item_data(item) for item in menu.items]}
+        if menu.source:
+            entry["source"] = {"argv": list(menu.source.argv), "action": list(menu.source.act)}
+        out[menu_id] = entry
+    return out
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="croissant-menu", description="System menu.")
+    parser.add_argument("submenu", nargs="?", default="main",
+                        help="main (default), apps, capture, style, setup or system")
+    parser.add_argument("--print", action="store_true", dest="dump", help="dump the menu tree as JSON")
+    args = parser.parse_args(argv)
+    if args.dump:
+        json.dump(dump(), sys.stdout, indent=2, ensure_ascii=False)
+        print()
+        return 0
+    if args.submenu != "apps" and args.submenu not in TREE:
+        parser.error(f"unknown submenu {args.submenu!r}")
+    env = Env()
+    if args.submenu == "apps":
+        execute(env, Act("drun"))
+        return 0
+    return navigate(env, args.submenu)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

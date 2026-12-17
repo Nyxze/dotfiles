@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 
 TERMINAL_APT_PACKAGES=(
+    bat
     btop
     build-essential
     curl
     docker.io
+    eza
+    fd-find
     fzf
     git
     golang-go
@@ -20,5 +23,6 @@ TERMINAL_APT_PACKAGES=(
     sshfs
     tmux
     xclip
+    zoxide
     zsh
 )

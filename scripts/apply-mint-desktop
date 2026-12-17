@@ -1,0 +1,146 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+print_usage() {
+    cat <<'EOF'
+Usage: scripts/apply-mint-desktop [--dry-run | --apply]
+
+Preview changes to the i3, Croissant, Alacritty, and Rofi desktop files in your home.
+Run with --apply on Linux Mint to copy the files after checking for conflicts.
+Run as the desktop user from a repository checkout or extracted archive.
+Apply requires rsync. The new autostart entry takes effect on the next Xfce login.
+EOF
+}
+
+fail() {
+    printf '%s\n' "$1" >&2
+    exit 1
+}
+
+apply=0
+case "${1:-}" in
+    -h|--help) print_usage; exit 0 ;;
+    --apply) apply=1 ;;
+    --dry-run|'') ;;
+    *) print_usage >&2; exit 2 ;;
+esac
+if (( $# > 1 )); then
+    print_usage >&2
+    exit 2
+fi
+
+if (( apply )); then
+    if ! (source /etc/os-release && [[ ${ID:-} == linuxmint ]]); then
+        fail 'Run --apply on Linux Mint.'
+    fi
+    (( EUID != 0 )) || fail 'Run --apply as the desktop user.'
+    command -v rsync >/dev/null || fail 'Install rsync before running --apply.'
+fi
+
+[[ ${HOME:-} == /* && -d $HOME ]] || fail 'HOME must name an existing absolute directory.'
+state_root=${XDG_STATE_HOME:-$HOME/.local/state}
+[[ $state_root == /* ]] || fail 'XDG_STATE_HOME must be an absolute path.'
+
+repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck source=lib/managed-home.sh
+source "$repo_root/scripts/lib/managed-home.sh"
+
+profile=mint-xfce
+croissant=.config/quickshell/croissant
+[[ -f "$repo_root/home/$profile/$croissant/shell.qml" ]] || fail 'Missing the Mint Croissant entry point.'
+[[ -f "$repo_root/home/common/$croissant/qmldir" ]] || fail 'Missing the shared Croissant module.'
+
+paths=(
+    .config/alacritty/croissant.toml
+    .config/autostart/i3.desktop
+    .config/i3/config
+    .config/picom/picom.conf
+    .config/rofi/croissant.rasi
+    .config/rofi/croissant-base.rasi
+    .config/rofi/croissant-menu.rasi
+    .config/rofi/croissant-keys.rasi
+    .config/fastfetch/config.jsonc
+    .config/fastfetch/croissant.txt
+    .config/fastfetch/wordmark.txt
+    .config/theme/croissant.rasi
+    .config/theme/croissant.css
+    .config/croissant/bookmarks
+    .config/gtk-4.0/gtk.css
+    .config/gtk-4.0/settings.ini
+    .local/share/icons/croissant/index.theme
+    .config/theme/greeter.png
+    .config/theme/wallpaper.png
+    .config/theme/grid.png
+    .config/theme/hatch-dark.png
+    .config/theme/rofi-tail.png
+    .local/scripts/i3-compositor
+    .local/scripts/i3-desktop
+    .local/scripts/i3-displays
+    .local/scripts/i3-notifyd
+    .local/scripts/i3-wallpaper
+    .local/scripts/i3-workspace-buttons
+    .local/scripts/i3-workspace-panel
+    .local/scripts/i3-workspace-panel-watchdog
+    .local/scripts/tlp-ctl
+    .local/share/themes/Croissant/index.theme
+    .local/share/themes/Croissant/gtk-3.0/gtk.css
+    .local/share/themes/Croissant/gtk-3.0/gtk-dark.css
+)
+
+# The shared Croissant tools and the wallpaper set are discovered, not listed.
+for tool in "$repo_root"/home/common/.local/scripts/croissant*; do
+    [[ -f $tool ]] && paths+=(".local/scripts/${tool##*/}")
+done
+for image in "$repo_root"/home/common/.config/theme/wallpapers/*.png; do
+    [[ -f $image ]] && paths+=(".config/theme/wallpapers/${image##*/}")
+done
+
+# GTK4 applications (Nautilus) take their look from the shared stylesheet and
+# the icon theme that sits beside it.
+while IFS= read -r -d '' icon; do
+    paths+=("${icon#"$repo_root/home/common/"}")
+done < <(find "$repo_root/home/common/.local/share/icons/croissant" -type f ! -name index.theme -print0)
+
+declare -A croissant_paths=()
+for layer in common "$profile"; do
+    layer_root="$repo_root/home/$layer"
+    while IFS= read -r -d '' source_file; do
+        relative=${source_file#"$layer_root/"}
+        case "$relative" in
+            */qmldir|*.qml|*.sh|*.qsb|*.png|*.svg)
+                croissant_paths["$relative"]=1
+                ;;
+        esac
+    done < <(find "$layer_root/$croissant" -type f -print0)
+done
+paths+=("${!croissant_paths[@]}")
+
+declare -A inspected=()
+unsafe=0
+check_target() {
+    local path="$1" kind=file
+    while [[ -n $path && -z ${inspected[$path]+x} ]]; do
+        inspected["$path"]=1
+        if [[ -L $path ]]; then
+            printf 'Resolve the symlink at %s before deploying.\n' "$path" >&2
+            unsafe=1
+        elif [[ -e $path ]] && { [[ $kind == file && ! -f $path ]] || [[ $kind == directory && ! -d $path ]]; }; then
+            printf 'Expected a regular %s at %s.\n' "$kind" "$path" >&2
+            unsafe=1
+        fi
+        path=${path%/*}
+        kind=directory
+    done
+}
+
+for relative in "${paths[@]}"; do
+    check_target "$HOME/$relative"
+done
+check_target "$state_root/dotfiles/deployed-files/$profile"
+(( unsafe == 0 )) || exit 1
+
+options=(--profile "$profile")
+if (( ! apply )); then
+    options+=(--dry-run)
+fi
+run_managed_home deploy "$repo_root" "${options[@]}" "${paths[@]}"

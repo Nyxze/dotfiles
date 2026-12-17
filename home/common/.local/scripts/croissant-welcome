@@ -1,0 +1,141 @@
+#!/bin/bash
+# croissant-welcome: the first-run screen, shown once per user.
+#
+#   croissant-welcome            show it unless the marker says it was seen
+#   croissant-welcome --force    show it again (and refresh the marker)
+#   croissant-welcome --dry-run  print "show" or "skip" and the marker path
+#   croissant-welcome --print    draw the screen only: no key wait, no marker
+#
+# Started without a terminal (an autostart entry), it opens one and runs
+# itself inside it. The window class is `croissant-welcome` so a compositor
+# rule can float it.
+set -u
+
+state=${XDG_STATE_HOME:-$HOME/.local/state}/croissant
+marker=$state/welcome-done
+
+# The shortcuts that matter, one place to edit: "keys|what it does".
+shortcuts=(
+    "Super+Alt+Space|Menu"
+    "Super+Shift+K|All shortcuts"
+    "Super+F|Launcher"
+    "Super+Return|Terminal"
+    "Super+D|Quick settings"
+    "Print|Capture"
+    "Super+1-5|Workspaces"
+    "Super+Tab|Overview"
+)
+
+usage() {
+    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+force=0 dry=0 only_print=0
+for arg in "$@"; do
+    case $arg in
+        --force) force=1 ;;
+        --dry-run) dry=1 ;;
+        --print) only_print=1 ;;
+        -h|--help) usage; exit 0 ;;
+        *) usage >&2; exit 2 ;;
+    esac
+done
+
+seen=0
+[ -e "$marker" ] && seen=1
+if [ "$seen" = 1 ] && [ "$force" = 0 ] && [ "$only_print" = 0 ]; then
+    [ "$dry" = 1 ] && echo "skip $marker"
+    exit 0
+fi
+if [ "$dry" = 1 ]; then
+    echo "show $marker"
+    exit 0
+fi
+
+# --- no terminal: open one and come back -----------------------------------
+if [ "$only_print" = 0 ] && { [ ! -t 1 ] || [ ! -t 0 ]; }; then
+    [ -n "${CROISSANT_WELCOME_SPAWNED:-}" ] && exit 0
+    export CROISSANT_WELCOME_SPAWNED=1
+    self=$(command -v "$0" 2>/dev/null || echo "$0")
+    args=()
+    [ "$force" = 1 ] && args+=(--force)
+    for term in "${TERMINAL:-}" ghostty alacritty xfce4-terminal xterm; do
+        [ -n "$term" ] && command -v "${term%% *}" >/dev/null 2>&1 || continue
+        case ${term##*/} in
+            ghostty) exec $term --class=dev.croissant.welcome --title=croissant-welcome \
+                --window-width=84 --window-height=26 -e "$self" "${args[@]}" ;;
+            alacritty) exec $term --class croissant-welcome --title croissant-welcome \
+                -o window.dimensions.columns=84 -o window.dimensions.lines=26 \
+                -e "$self" "${args[@]}" ;;
+            xfce4-terminal) exec $term --title=croissant-welcome --geometry=84x26 \
+                -x "$self" "${args[@]}" ;;
+            *) exec $term -T croissant-welcome -e "$self" "${args[@]}" ;;
+        esac
+    done
+    command -v notify-send >/dev/null 2>&1 &&
+        notify-send -a System -u low "Welcome" "No terminal found. Run: croissant-welcome --force"
+    exit 1
+fi
+
+# --- drawing -----------------------------------------------------------------
+if [ -n "${NO_COLOR:-}" ]; then
+    ac= soft= dim= txt= mute= bold= off=
+else
+    ac=$'\e[38;2;255;212;0m' soft=$'\e[38;2;255;225;77m' dim=$'\e[38;2;58;74;89m'
+    txt=$'\e[38;2;232;237;241m' mute=$'\e[38;2;170;183;194m' bold=$'\e[1m' off=$'\e[0m'
+fi
+
+cols=${COLUMNS:-0}
+[ "$cols" -gt 0 ] 2>/dev/null || cols=$(tput cols 2>/dev/null || echo 80)
+
+# Left padding that centres a block of the given width.
+pad_for() {
+    local p=$(( (cols - $1) / 2 ))
+    [ "$p" -lt 0 ] && p=0
+    printf '%*s' "$p" ''
+}
+
+draw() {
+    echo
+    printf '%s%s%s%s%s\n' "$(pad_for 72)" "$ac" "$bold" "Welcome" "$off"
+    echo
+
+    # Two columns of four. Keys in the accent, the action in the secondary step.
+    local n=${#shortcuts[@]} half i row k v k2 v2 colw=36
+    half=$(( (n + 1) / 2 ))
+    local block=$(( colw * 2 ))
+    local sp
+    sp=$(pad_for "$block")
+    for ((row = 0; row < half; row++)); do
+        i=$row
+        k=${shortcuts[$i]%%|*} v=${shortcuts[$i]#*|}
+        printf '%s%s%s%-17s%s%-15s' "$sp" "$ac" "▎" "$k" "$mute" "$v"
+        i=$((row + half))
+        if [ "$i" -lt "$n" ]; then
+            k2=${shortcuts[$i]%%|*} v2=${shortcuts[$i]#*|}
+            printf '  %s%s%-17s%s%s' "$ac" "▎" "$k2" "$mute" "$v2"
+        fi
+        printf '%s\n' "$off"
+    done
+    echo
+    printf '%s%s%spress any key%s\n' "$(pad_for 13)" "$dim" "" "$off"
+}
+
+if [ "$only_print" = 1 ]; then
+    draw
+    exit 0
+fi
+
+old=$(stty -g 2>/dev/null)
+restore() {
+    [ -n "$old" ] && stty "$old" 2>/dev/null
+    printf '\e[?25h'
+}
+trap restore EXIT
+trap 'exit 130' INT TERM
+printf '\e[2J\e[H\e[?25l'
+draw
+stty -icanon -echo 2>/dev/null
+dd bs=1 count=1 >/dev/null 2>&1
+mkdir -p "$state" && : > "$marker"
+printf '\e[2J\e[H'

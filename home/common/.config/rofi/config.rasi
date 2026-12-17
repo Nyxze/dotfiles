@@ -9,4 +9,4 @@ configuration {
     terminal:            "ghostty";
 }
 
-@theme "endfield"
+@theme "croissant"

@@ -1,0 +1,22 @@
+#!/bin/sh
+# Single entry point for the Croissant tools: `croissant <verb> [args]` runs
+# croissant-<verb>. Without a verb it opens the system menu.
+verb=${1:-menu}
+[ $# -gt 0 ] && shift
+
+case $verb in
+    -h|--help|help)
+        printf 'usage: croissant <verb> [args]\n\nverbs:'
+        for tool in "$(dirname "$0")"/croissant-*; do
+            [ -x "$tool" ] && printf ' %s' "$(basename "$tool" | sed 's/^croissant-//')"
+        done
+        printf '\n'
+        exit 0 ;;
+esac
+
+tool="$(dirname "$0")/croissant-$verb"
+[ -x "$tool" ] || tool=$(command -v "croissant-$verb") || {
+    printf 'croissant: unknown verb "%s" (try: croissant help)\n' "$verb" >&2
+    exit 2
+}
+exec "$tool" "$@"

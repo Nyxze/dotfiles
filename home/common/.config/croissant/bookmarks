@@ -1,0 +1,9 @@
+# Places pinned in the file manager's sidebar, relative to $HOME.
+# `croissant-bookmarks` writes them as absolute URIs, because GTK reads no
+# variables, and skips the ones that do not exist on this machine.
+Documents
+Downloads
+Pictures
+Projects
+stuff
+stuff/dotfiles

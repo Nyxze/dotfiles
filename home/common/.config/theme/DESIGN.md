@@ -1,11 +1,11 @@
-# The endfield interface language
+# The croissant interface language
 
 The palette is named after Arknights: Endfield, and its menus are the reference
 for more than the colours. This file records what the language is, so a surface
 built in QML, GTK CSS, rasi or SVG lands on the same one instead of each being
 invented again.
 
-Two sources feed it. `endfield_desktop_design_system.pdf` is the specification:
+Two sources feed it. `croissant_desktop_design_system.pdf` is the specification:
 it names the tokens, the type scale, the spacing unit and the layering model,
 and it wins wherever it says anything. The measurements below were taken off
 native captures of the game's own menus, and they cover what a specification
@@ -19,14 +19,14 @@ a syntax:
 
 | File | Reads |
 | ---- | ----- |
-| `endfield.css` | waybar, swaync, nwg-bar, gtk3, gtk4 |
-| `endfield.conf` | hyprlock |
-| `endfield.lua` | Hyprland |
-| `endfield.rasi` | rofi |
-| `quickshell/endfield/Theme.qml` | the quickshell shell |
-| `ghostty/themes/endfield` | the terminal |
+| `croissant.css` | waybar, swaync, nwg-bar, gtk3, gtk4 |
+| `croissant.conf` | hyprlock |
+| `croissant.lua` | Hyprland |
+| `croissant.rasi` | rofi |
+| `quickshell/croissant/Theme.qml` | the quickshell shell |
+| `ghostty/themes/croissant` | the terminal |
 | `yazi/theme.toml` | Yazi |
-| `qt5ct/colors/endfield.conf`, `qt6ct/colors/endfield.conf` | Qt applications |
+| `qt5ct/colors/croissant.conf`, `qt6ct/colors/croissant.conf` | Qt applications |
 
 The SDDM greeter is the exception and deliberately not an eighth copy: its
 `Theme.qml` and the components it shares are derived from the quickshell config
@@ -330,7 +330,7 @@ masking, and a chamfer is a real cut rather than anything painted over.
 ## Icons
 
 The concept boards answer this directly: a folder is a flat accent plate, not a
-neutral one. The theme is `.local/share/icons/endfield`, a thin override layered
+neutral one. The theme is `.local/share/icons/croissant`, a thin override layered
 on Papirus-Dark, and it draws the folder family itself — body in the accent, a
 darker strip along the fold, one dark micro chip on the edge, and the same 45
 degree cut at the bottom right as every other plate.

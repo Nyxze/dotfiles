@@ -1,33 +1,39 @@
-# Black hole lock scene
+# Black hole close-up
 
-Both profiles display the shared still as the desktop wallpaper. Arch
-Quickshell pulls back from the animated close-up to Hyprpaper's centered crop.
-The Arch SDDM theme uses the same close-up. On Mint, the i3 lock shortcut and
-Endfield's Lock action start XSecureLock with its mpv saver and native password
-prompt. Unlocking returns directly to the desktop. If the clip or player is
-unavailable, the shortcut uses Xfce's locker.
+The lock screen crops the active Hyprpaper image on each output. The camera
+preset applies to the wallpaper filenames in
+`home/common/.config/theme/blackhole-camera.json`. The pullback ends at the
+same centered cover crop as Hyprpaper. Other wallpapers fade in after
+authentication.
 
-Build the 36-second loop on either profile with FFmpeg, Pillow, and NumPy.
+Build the optional close-up loop from a local 3440 × 1440 copy of the wallpaper.
 
 ```sh
-./scripts/build-blackhole.sh
+CROISSANT_SCENES_DIR=/tmp/croissant-scenes ./scripts/build-blackhole.sh \
+    --wallpaper "$HOME/.config/theme/blackhole-bar-3440x1440.png"
+python3 scripts/blackhole/review.py seam /tmp/croissant-scenes/blackhole-closeup.mp4
 ```
 
-The build reads the shared wallpaper and writes a close-up JPEG, an MP4, and
-its source filename to `${XDG_CONFIG_HOME:-$HOME/.config}/theme/scenes/`.
-Set `CROISSANT_SCENES_DIR` to preview the files in a different directory.
-Generated scenes stay outside the repository. On Arch, run
-`./scripts/install-system.sh` after rendering to supply the SDDM theme.
+The build produces a quality-96 JPEG, a 2064 × 864 MP4, and the source filename.
+It writes to `~/.config/theme/scenes/` by default. Keep the wallpaper source
+and its generated derivatives outside Git. Without the loop the lock screen
+uses the wallpaper directly for the close-up and camera movement.
 
-The near side of the disc flows from right to left. The lensed far side
-follows the upper arc in the opposite apparent direction. The motion pass
-carries the fine filaments and broad plumes along projected orbits. A slower
-change in brightness follows the surrounding gas.
+The close-up shows the near side of the disc flowing from right to left.
+The lensed far side follows the upper arc in the opposite apparent direction.
+The motion pass carries the fine filaments and broad plumes along projected
+orbits. A slower change in brightness follows the surrounding gas. The dark
+shadow and the camera framing stay fixed.
 
+- [NASA's fixed-camera simulation and diagrams](https://svs.gsfc.nasa.gov/13326/)
+- [The *Interstellar* team's account of their accretion-disc render](https://authors.library.caltech.edu/records/njdcq-95891)
+
+- Check the close-up in 43:18 and 16:10. The photon ring and tilted disc should
+  read clearly, with enough dark space behind the clock.
 - Watch the outer plumes and the trails under the disc as well as the bright
   rim. The flow should read across the visible gas.
-- Check the centered crop with 43:18 and 16:10 displays.
-- Test password rejection and unlock on both profiles. Check that the desktop
-  shows the still and the video player exits after unlock.
-- Check the frame step at the wrap with
-  `python3 scripts/blackhole/review.py seam PATH_TO_MP4`.
+- Compare the first video frame and the close-up. The photon ring should stay
+  fixed across the loop, and the frame step at the wrap should be barely
+  visible at 100%.
+- Record the unlock in the Arch VM. Check that the plate clears before the
+  view pulls back, and that the image stays aligned when the desktop appears.

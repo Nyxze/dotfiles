@@ -6,32 +6,37 @@ DESKTOP_APT_PACKAGES=(
     bluez
     brightnessctl
     feh
+    ffmpeg
     file-roller
+    gir1.2-gtk-3.0
     i3-wm
     i3status
     imagemagick
-    gir1.2-gtk-3.0
     libnotify-bin
+    maim
     mpv
+    nautilus
     network-manager
     network-manager-gnome
-    nautilus
     papirus-icon-theme
     pavucontrol
+    picom
     pipewire-audio
     playerctl
     python3-gi
+    python3-gi-cairo
+    redshift
     rofi
-    thunar
-    thunar-archive-plugin
+    slop
     wireplumber
+    x11-utils
+    xdg-utils
     xfce4-notifyd
     xfce4-panel
     xfce4-power-manager
     xfce4-screenshooter
     xfce4-session
     xfce4-settings
-    xdg-utils
     xfdesktop
     xsecurelock
 )

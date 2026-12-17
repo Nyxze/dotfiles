@@ -7,10 +7,10 @@ base. User files are copied into real directories rather than symlinked.
 
 `home/common/` contains configuration shared by both systems.
 `home/arch-hyprland/` contains Hyprland, Waybar, nwg, GTK3/Qt desktop overrides,
-and Wayland-only Endfield files. Shared GTK4 application styling lives in
+and Wayland-only Croissant files. Shared GTK4 application styling lives in
 `home/common/` so applications such as Nautilus render consistently on both
-profiles. `home/mint-xfce/` contains i3, Thunar fallback actions, and X11/i3
-Endfield backends. A profile overlays common files at the same relative path.
+profiles. `home/mint-xfce/` contains i3 and X11/i3
+Croissant backends. A profile overlays common files at the same relative path.
 
 ```bash
 ./apply-config
@@ -24,7 +24,7 @@ Endfield backends. A profile overlays common files at the same relative path.
 `--profile` is supplied. It writes only files present in the layers. The state
 file under `$XDG_STATE_HOME/dotfiles/deployed-files/` records files previously
 created by each profile, so cleanup cannot delete application-owned files in
-Code, Xfce, Thunar, or other configuration directories. Deployment and capture
+Code, Xfce, or other configuration directories. Deployment and capture
 compare changed files with the last synchronized checksum, regardless of file
 timestamps. Reconcile differences before retrying; `--force` explicitly discards
 one side. Pass exact home-relative paths when other files in a component are
@@ -37,6 +37,10 @@ for all machine changes, including requests made from another project.
 deployed. Use the [managents skill](.agents/skills/managents/SKILL.md) for shared instructions,
 personal skills, and provider links.
 Verify changes against the live copy after deployment.
+
+One file manager per profile, and the same one on both: Nautilus (GTK4 styling
+in `home/common/`). Mint's installer sets it as the default and does not install
+Thunar; do not add Thunar-specific files back.
 
 ## Provisioning
 
@@ -77,22 +81,45 @@ The provider table and the `dir` mode (one link for the whole skills directory) 
 Edit `~/.agents` as if it were the repository: they are the same files. `.agents/` is not under
 `home/`, because `apply-config` copies instead of linking.
 
-## Endfield
+## Croissant
 
-Read `home/common/.config/quickshell/endfield/AGENTS.md` before changing common
-Endfield components. Keep components independent from compositor APIs. Profile
+Read `home/common/.config/quickshell/croissant/AGENTS.md` before changing common
+Croissant components. Keep components independent from compositor APIs. Profile
 backends own `Panel.qml`, focused-screen resolution, display handling, session
 actions, workspace overview, and notification ownership.
 
 Arch uses layer-shell, Hyprland IPC, Wayland previews, custom lock, and
-Endfield notifications. Mint uses X11 panels and `Quickshell.I3`, has no
+Croissant notifications. Mint uses X11 panels and `Quickshell.I3`, has no
 Wayland imports, uses `xflock4`, opens Xfce display settings, and leaves
-`xfce4-notifyd` as the notification server. Endfield must remain optional on
+`xfce4-notifyd` as the notification server. Croissant must remain optional on
 Mint: stopping it cannot remove a core Xfce capability.
 
 `tlp-ctl` and `clipboard-copy` live in `home/common/.local/scripts`. The latter
 uses `wl-copy` in Wayland sessions and `xclip` in X11 sessions; tmux uses it
 instead of calling a compositor clipboard tool directly.
+
+## Croissant tools
+
+Shared CLIs live in `home/common/.local/scripts/` and work on both profiles
+(Wayland tools when `$WAYLAND_DISPLAY` is set, X11 tools otherwise):
+`croissant menu|keys|capture|record|colorpick|nightlight|wallpaper|update|doctor|about|welcome`.
+`croissant-menu` (Super+Alt+Space) is driven by one data table; `croissant-keys`
+(Super+Shift+K) reads the live i3 or Hyprland bindings, so annotate every new
+bind with `#:` (i3) or a trailing `--` comment (Hyprland). Packages they need
+are in `platform/*/packages`; `croissant doctor` reports what is missing.
+
+The Mint VM is driven by `scripts/mint-preview` and the Arch + Hyprland VM by
+`scripts/arch-preview` (see `docs/mint-preview.md`, `docs/arch-preview.md`). The
+lock screen, the SDDM greeter and the fallback hyprlock share one composition
+(globe backdrop, clock, date, user and host plate): change them together.
+`./scripts/install-system.sh` must be re-run after the greeter changes, since
+the theme is copied into `/usr/share/sddm/themes`.
+
+The login scene (lock screen and greeter) is a black hole rendered ahead of
+time: `./scripts/build-blackhole.sh` bakes the gas with Blender, bends the light
+with `scripts/blackhole/bh.c` and encodes a loop into `~/.config/theme/scenes/`
+(generated, never committed; the still `wallpapers/blackhole.jpg` is). QML
+plays it through Qt Multimedia and falls back to the still, then to the orbit.
 
 ## Reloading and validation
 
@@ -101,7 +128,7 @@ instead of calling a compositor clipboard tool directly.
 | Hyprland | `hyprctl reload` |
 | i3 | `i3-msg reload` |
 | Waybar | `~/.config/hypr/scripts/refresh.sh` |
-| Quickshell | restart `qs -c endfield` for a clean session |
+| Quickshell | restart `qs -c croissant` for a clean session |
 | Backdrop shaders | `./scripts/build-shaders.sh` |
 | SDDM greeter | `./scripts/install-system.sh --stage-only` then preview on Arch |
 

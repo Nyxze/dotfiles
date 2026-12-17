@@ -16,7 +16,7 @@
     },
     "custom/power": {
         "format": "󰐥",
-        "on-click": "qs -c endfield ipc call sidebar page power",
+        "on-click": "qs -c croissant ipc call sidebar page power",
         "tooltip": true,
         "tooltip-format": "Session"
     },
@@ -33,7 +33,7 @@
     ],
     "custom/control": {
         "format": "󰒓",
-        "on-click": "qs -c endfield ipc call sidebar toggle",
+        "on-click": "qs -c croissant ipc call sidebar toggle",
         "tooltip": true,
         "tooltip-format": "Control centre"
     }

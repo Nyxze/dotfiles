@@ -306,5 +306,6 @@
     "scminput": false
   },
   "security.workspace.trust.untrustedFiles": "open",
-  "editor.accessibilitySupport": "off"
+  "editor.accessibilitySupport": "off",
+  "git.enableSmartCommit": true
 }

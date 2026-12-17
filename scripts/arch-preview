@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Run and drive a persistent Arch Linux VM to try the arch-hyprland profile.
+#
+#   arch-preview run        boot the VM in the background (no window)
+#   arch-preview ssh [cmd]  run a command in the guest (or open a shell)
+#   arch-preview sync       copy this repository into the guest (~/dotfiles)
+#   arch-preview shot NAME  screenshot the guest display to NAME.png
+#   arch-preview key KEYS   send qcodes, e.g. `key meta_l ret`
+#   arch-preview click X Y [right]  pointer click on head 0 (laptop head, 1280x800)
+#   arch-preview stop       power the guest off
+#
+# The disk is the official Arch cloud image (see docs/arch-preview.md); the
+# guest user `linux` accepts the key in the state directory and has no
+# password prompt for sudo. Ports are forwarded on 127.0.0.1 only.
+set -euo pipefail
+
+state=${ARCH_PREVIEW_STATE:-$HOME/.local/share/dotfiles/arch-preview}
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+mint_modules=$HOME/.local/share/dotfiles/mint-preview/qemu/usr/lib/qemu
+port=2222
+ssh_opts=(-i "$state/key" -p "$port" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR)
+
+qmp() { python3 - "$@" <<'PY'
+import json, socket, sys, time
+s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); f = s.makefile("rwb", buffering=0); f.readline()
+def run(c, **a):
+    f.write(json.dumps({"execute": c, "arguments": a}).encode() + b"\n")
+    while True:
+        r = json.loads(f.readline())
+        if "return" in r: return r["return"]
+        if "error" in r: raise SystemExit(r["error"]["desc"])
+run("qmp_capabilities")
+act, *args = sys.argv[2:]
+if act == "shot":
+    for head in range(2):
+        try: run("screendump", device="gpu", head=head, filename=f"{args[0]}-{head}.png", format="png")
+        except SystemExit: pass
+elif act == "key":
+    run("send-key", keys=[{"type": "qcode", "data": k} for k in args], **{"hold-time": 65})
+elif act == "click":
+    x, y = int(args[0]), int(args[1]); btn = args[2] if len(args) > 2 else "left"
+    ev = lambda *e: run("input-send-event", events=list(e))
+    ev({"type": "abs", "data": {"axis": "x", "value": x * 32767 // 2720}}, {"type": "abs", "data": {"axis": "y", "value": y * 32767 // 900}})
+    time.sleep(.15)
+    ev({"type": "btn", "data": {"down": True, "button": btn}}); time.sleep(.08); ev({"type": "btn", "data": {"down": False, "button": btn}})
+elif act == "move":
+    x, y = int(args[0]), int(args[1])
+    run("input-send-event", events=[{"type": "abs", "data": {"axis": "x", "value": x * 32767 // 2720}}, {"type": "abs", "data": {"axis": "y", "value": y * 32767 // 900}}])
+elif act == "quit":
+    run("system_powerdown")
+PY
+}
+
+case ${1:-} in
+    run)
+        [ -f "$state/disk.qcow2" ] || { echo "No disk in $state" >&2; exit 1; }
+        [ -d "$mint_modules" ] && export QEMU_MODULE_DIR=$mint_modules
+        qemu-system-x86_64 -name "Croissant Arch" \
+            -machine q35,accel=kvm -cpu host -smp 4 -m 6144 \
+            -vga none -device '{"driver":"virtio-vga","id":"gpu","max_outputs":2,"outputs":[{"name":"Laptop","xres":1280,"yres":800},{"name":"External","xres":1440,"yres":900}]}' \
+            -display none -device qemu-xhci -device usb-tablet \
+            -netdev "user,id=net,hostfwd=tcp:127.0.0.1:$port-:22" -device virtio-net-pci,netdev=net \
+            -drive "file=$state/disk.qcow2,if=virtio" -drive "file=$state/seed.iso,if=virtio,format=raw,readonly=on" \
+            -qmp "unix:$state/qmp.sock,server=on,wait=off" -daemonize -pidfile "$state/qemu.pid"
+        echo "booting; try: arch-preview ssh true" ;;
+    ssh) shift; exec ssh "${ssh_opts[@]}" linux@127.0.0.1 "$@" ;;
+    sync)
+        rsync -a --delete --exclude .git --exclude .superpowers --exclude __pycache__ \
+            -e "ssh ${ssh_opts[*]}" "$repo/" linux@127.0.0.1:dotfiles/ ;;
+    shot) qmp "$state/qmp.sock" shot "${2:?name}" ;;
+    click|move) qmp "$state/qmp.sock" "$@" ;;
+    key) shift; qmp "$state/qmp.sock" key "$@" ;;
+    stop) qmp "$state/qmp.sock" quit ;;
+    *) sed -n '2,12p' "$0"; exit 2 ;;
+esac

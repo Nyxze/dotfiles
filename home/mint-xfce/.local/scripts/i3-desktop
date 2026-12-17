@@ -101,24 +101,64 @@ def reconcile(previous_focus):
     dispatch(commands)
 
 
+def windows_of(node, found=None):
+    """Every client window below a node, in tree order."""
+    found = [] if found is None else found
+    if node.get("window"):
+        found.append(node)
+    for child in node.get("nodes", []) + node.get("floating_nodes", []):
+        windows_of(child, found)
+    return found
+
+
+def workspace_node(node, number):
+    if node["type"] == "workspace" and node.get("num") == number:
+        return node
+    for child in node.get("nodes", []):
+        match = workspace_node(child, number)
+        if match:
+            return match
+    return None
+
+
+def cycle_windows(number):
+    """Pressing the focused workspace's key again moves to its next window."""
+    workspace = workspace_node(i3("-t", "get_tree"), number)
+    clients = windows_of(workspace) if workspace else []
+    if len(clients) < 2:
+        return True
+    current = next((i for i, client in enumerate(clients) if client.get("focused")), -1)
+    return dispatch([f'[con_id={clients[(current + 1) % len(clients)]["id"]}] focus'])
+
+
 def select_workspace(number, move):
     targets = workspace_outputs(i3("-t", "get_outputs"))
     if number not in targets:
         return False
+    workspaces = i3("-t", "get_workspaces")
+    focused = next((ws for ws in workspaces if ws["focused"]), None)
+    if not move and focused and focused["num"] == number:
+        return cycle_windows(number)
+    # A moved window takes focus with it, as on Hyprland.
     if move and not dispatch([f"move container to workspace number {number}"]):
         return False
     workspaces = i3("-t", "get_workspaces")
     workspace = next((workspace for workspace in workspaces if workspace["num"] == number), None)
     commands = workspace_moves([workspace], targets) if workspace else []
-    if move and commands:
-        focused = next((ws for ws in workspaces if ws["focused"]), None)
-        if focused:
-            commands.append(f'workspace {json.dumps(focused["name"])}')
-    if not move:
-        if workspace is None:
-            commands.append(f"focus output {json.dumps(targets[number])}")
-        commands.append(f"workspace number {number}")
+    if workspace is None:
+        commands.append(f"focus output {json.dumps(targets[number])}")
+    commands.append(f"workspace number {number}")
     return dispatch(commands)
+
+
+def launcher():
+    focused = next((ws for ws in i3("-t", "get_workspaces") if ws["focused"]), None)
+    theme = Path.home() / ".config/rofi/croissant.rasi"
+    return subprocess.call(["rofi", "-show", "drun", "-monitor", focused["output"] if focused else "-1",
+                            "-theme", str(theme), "-show-icons", "-icon-theme", "Papirus-Dark",
+                            "-matching", "fuzzy", "-sort", "-sorting-method", "fzf",
+                            "-display-drun", "›", "-drun-display-format", "{name}",
+                            "-kb-cancel", "Escape,Super+F4"])
 
 
 def event_batches(stream):
@@ -175,9 +215,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="action", required=True)
     subparsers.add_parser("watch")
+    subparsers.add_parser("launcher")
     for action in ("select", "move"):
         subparsers.add_parser(action).add_argument("number", type=int, choices=WORKSPACES)
     args = parser.parse_args()
+    if args.action == "launcher":
+        return launcher()
     runtime = Path(os.environ.get("XDG_RUNTIME_DIR", Path.home() / ".cache"))
     runtime.mkdir(parents=True, exist_ok=True)
     with (runtime / "i3-desktop.lock").open("a") as lock:

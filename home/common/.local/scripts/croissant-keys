@@ -1,0 +1,385 @@
+#!/usr/bin/env python3
+"""Croissant keybinding cheatsheet.
+
+Reads the bindings the compositor really loads, so the list cannot drift from
+them, and shows them in rofi as `SUPER+SHIFT+N   description`, grouped by
+section. Type to filter.
+
+    croissant-keys                      this session's config
+    croissant-keys --print              plain text instead of rofi
+    croissant-keys --source FILE        a specific i3 config or hypr .lua file
+
+Annotations, read from the config itself:
+
+    ## Section name            starts a section (Lua: -- ## Section name)
+    #: description              describes the bindings below it, up to the next
+                                blank line (Lua: --: description). i3 only
+                                accepts comments on their own line, so the
+                                description cannot trail the bindsym.
+    bind(...)  -- description   Lua only: describes that one binding
+    #: -                        hides the bindings below it
+    # @key SUPER+1-5 | text     an entry for bindings generated in a loop
+                                (Lua: -- @key ...)
+"""
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+from xml.sax.saxutils import escape
+
+MONO = "NotoMono Nerd Font"
+ACCENT = "#FFD400"
+MUTED = "#8A99A6"
+THEME = os.environ.get("CROISSANT_KEYS_THEME", "croissant-keys")  # a name or a .rasi path
+
+MODS = {
+    "mod4": "SUPER", "super": "SUPER", "mod1": "ALT", "alt": "ALT",
+    "ctrl": "CTRL", "control": "CTRL", "shift": "SHIFT",
+}
+ARROWS = "\u2190\u2191\u2192\u2193"
+MOD_ORDER = ["SUPER", "CTRL", "ALT", "SHIFT"]
+KEY_NAMES = {
+    "return": "ENTER", "enter": "ENTER", "space": "SPACE", "escape": "ESC", "delete": "DEL",
+    "left": "←", "right": "→", "up": "↑", "down": "↓",
+    "mouse:272": "MOUSE L", "mouse:273": "MOUSE R", "mouse_up": "WHEEL UP", "mouse_down": "WHEEL DOWN",
+    "xf86audioraisevolume": "VOL+", "xf86audiolowervolume": "VOL-", "xf86audiomute": "MUTE",
+    "xf86audiomicmute": "MIC MUTE", "xf86audionext": "NEXT", "xf86audioprev": "PREV",
+    "xf86audioplay": "PLAY", "xf86audiopause": "PAUSE",
+    "xf86monbrightnessup": "BRIGHT+", "xf86monbrightnessdown": "BRIGHT-",
+}
+
+
+class Binding:
+    def __init__(self, keys, description, section, command=""):
+        self.keys = keys
+        self.description = description
+        self.section = section
+        self.command = command
+
+    def __repr__(self):
+        return f"Binding({self.keys!r}, {self.description!r}, {self.section!r})"
+
+
+def humanise(tokens, variables=None):
+    """['$mod', 'Shift', 'n'] -> 'SUPER+SHIFT+N'."""
+    variables = variables or {}
+    mods, key = set(), ""
+    for index, token in enumerate(tokens):
+        token = token.strip()
+        if not token:
+            continue
+        token = variables.get(token, token)
+        if token.lower() in MODS and index < len(tokens) - 1:
+            mods.add(MODS[token.lower()])
+        else:
+            key = KEY_NAMES.get(token.lower(), token.upper())
+    ordered = [m for m in MOD_ORDER if m in mods]
+    return "+".join(ordered + [key])
+
+
+# --- comment-line annotations (shared) ----------------------------------------
+
+def annotation(line, comment):
+    """Classify a comment line: ('section', x), ('desc', x), ('key', keys, x) or None."""
+    prefix = re.escape(comment)
+    section = re.match(rf"^\s*(?:{prefix}\s*)?##\s*(.+?)\s*$", line)
+    if section:
+        return ("section", section.group(1))
+    described = re.match(rf"^\s*{prefix}:\s*(.+?)\s*$", line)
+    if described:
+        return ("desc", described.group(1))
+    entry = re.match(rf"^\s*{prefix}\s*@key\s+(.+?)\s*\|\s*(.+?)\s*$", line)
+    if entry:
+        return ("key", entry.group(1), entry.group(2))
+    return None
+
+
+class Collector:
+    def __init__(self):
+        self.bindings = []
+        self.section = "Other"
+        self.pending = ""
+
+    def note(self, kind):
+        if kind[0] == "section":
+            self.section, self.pending = kind[1], ""
+        elif kind[0] == "desc":
+            self.pending = kind[1]
+        else:
+            self.add(kind[1].upper(), kind[2], "")
+
+    def add(self, keys, description, command):
+        if description != "-":
+            self.bindings.append(Binding(keys, description or fallback(command), self.section, command))
+
+    def blank(self):
+        self.pending = ""
+
+
+def fallback(command):
+    """An unannotated binding still shows what it runs, honestly."""
+    text = re.sub(r"^(exec(_always)?\s+)?(--no-startup-id\s+)?", "", command.strip())
+    text = re.sub(r"^(uwsm app -- |sh -c )", "", text).strip("'\" ")
+    return text if len(text) <= 60 else text[:57] + "..."
+
+
+# --- i3 ---------------------------------------------------------------------------
+
+def parse_i3(text):
+    out = Collector()
+    variables, depth = {}, 0
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            out.blank()
+            continue
+        note = annotation(line, "#")
+        if note:
+            out.note(note)
+            continue
+        if line.startswith("#"):
+            continue
+        if line.endswith("{"):
+            depth += 1
+            continue
+        if line == "}":
+            depth = max(0, depth - 1)
+            continue
+        setting = re.match(r"set\s+(\$\w+)\s+(\S+)", line)
+        if setting:
+            variables[setting.group(1)] = setting.group(2)
+            continue
+        bind = re.match(r"bind(?:sym|code)\s+((?:--\S+\s+)*)(\S+)\s+(.*)$", line)
+        if bind and depth == 0:
+            keys = humanise(bind.group(2).split("+"), variables)
+            out.add(keys, out.pending, bind.group(3))
+    return out.bindings
+
+
+# --- Hyprland Lua -----------------------------------------------------------------
+
+def split_comment(line):
+    """(code, comment) with `--` only counted outside string literals."""
+    quote = ""
+    for index, char in enumerate(line):
+        if quote:
+            if char == quote and line[index - 1] != "\\":
+                quote = ""
+        elif char in "\"'":
+            quote = char
+        elif line.startswith("--", index):
+            return line[:index], line[index + 2:].strip()
+    return line, ""
+
+
+def first_argument(code):
+    """The text of the first argument of the hl.bind( call, or None."""
+    start = code.find("hl.bind(")
+    if start < 0:
+        return None, ""
+    depth, quote, begin = 0, "", start + len("hl.bind(")
+    for index in range(begin, len(code)):
+        char = code[index]
+        if quote:
+            if char == quote:
+                quote = ""
+        elif char in "\"'":
+            quote = char
+        elif char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth -= 1
+        elif char == "," and depth == 0:
+            return code[begin:index], code[index + 1:]
+    return None, ""
+
+
+def evaluate(expression, variables):
+    """A Lua string expression made of literals and known names, or None."""
+    parts, quote, current = [], "", ""
+    for char in expression + "..":
+        if quote:
+            current += char
+            if char == quote:
+                quote = ""
+        elif char in "\"'":
+            quote = char
+            current += char
+        else:
+            current += char
+            if current.endswith(".."):
+                parts.append(current[:-2].strip())
+                current = ""
+    value = ""
+    for part in parts:
+        if len(part) >= 2 and part[0] in "\"'" and part[-1] == part[0]:
+            value += part[1:-1]
+        elif part in variables:
+            value += variables[part]
+        else:
+            return None
+    return value
+
+
+def lua_command(rest, variables):
+    """What a binding runs, for bindings nobody described."""
+    start = rest.find("exec_cmd(")
+    if start >= 0:
+        argument = rest[start + len("exec_cmd("):]
+        depth, quote = 1, ""
+        for index, char in enumerate(argument):
+            if quote:
+                quote = "" if char == quote else quote
+            elif char in "\"'":
+                quote = char
+            elif char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+                if depth == 0:
+                    argument = argument[:index]
+                    break
+        value = evaluate(argument.strip(), variables)
+        return value if value is not None else argument.strip()
+    match = re.search(r"hl\.dsp\.([\w.]+)", rest)
+    return match.group(1).replace(".", " ") if match else ""
+
+
+def parse_lua(text):
+    out = Collector()
+    variables = {}
+    for raw in text.splitlines():
+        if not raw.strip():
+            out.blank()
+            continue
+        note = annotation(raw, "--")
+        if note:
+            out.note(note)
+            continue
+        code, comment = split_comment(raw)
+        local = re.match(r"\s*local\s+(\w+)\s*=\s*(['\"])(.*)\2\s*$", code)
+        if local:
+            variables[local.group(1)] = local.group(3)
+            continue
+        expression, rest = first_argument(code)
+        if expression is None:
+            continue
+        keys = evaluate(expression, variables)
+        if keys is None:
+            continue
+        description = comment if comment and not comment.startswith((":", "#")) else out.pending
+        out.add(humanise(keys.split("+"), {}), description, lua_command(rest, variables))
+    return out.bindings
+
+
+# --- presentation -----------------------------------------------------------------
+
+def compress(keys):
+    """Fold keys that differ only in the last character: SUPER+1..5 -> SUPER+1-5,
+    SUPER+H, SUPER+J -> SUPER+HJ. At most three entries are shown."""
+    singles, order, shown = {}, [], []
+    for item in keys:
+        prefix, _, last = item.rpartition("+")
+        if len(last) == 1 or last in ARROWS:
+            slot = (prefix, last in ARROWS)
+            if slot not in singles:
+                singles[slot] = []
+                order.append(("single", slot))
+            singles[slot].append(last)
+        else:
+            order.append(("plain", item))
+    for kind, value in order:
+        if kind == "plain":
+            shown.append(value)
+            continue
+        chars = singles[value]
+        prefix = f"{value[0]}+" if value[0] else ""
+        digits = sorted(int(c) for c in chars if c.isdigit())
+        if len(digits) == len(chars) >= 3 and digits == list(range(digits[0], digits[-1] + 1)):
+            shown.append(f"{prefix}{digits[0]}-{digits[-1]}")
+        else:
+            shown.append(prefix + "".join(chars))
+    return " / ".join(shown[:3]) + (" / ..." if len(shown) > 3 else "")
+
+
+def group(bindings):
+    """[(section, [(keys, description)])]; one row per description in a section."""
+    sections = {}
+    for binding in bindings:
+        rows = sections.setdefault(binding.section, {})
+        rows.setdefault(binding.description, []).append(binding.keys)
+    ordered = sorted(sections, key=lambda name: name == "Other")
+    return [(name, [(compress(keys), text) for text, keys in sections[name].items()]) for name in ordered]
+
+
+def render_text(sections):
+    width = max((len(keys) for _, rows in sections for keys, _ in rows), default=0)
+    lines = []
+    for name, rows in sections:
+        lines.append(name.upper())
+        lines += [f"{keys.ljust(width)}   {text}" for keys, text in rows]
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def render_rows(sections):
+    """rofi rows: dim non-selectable section headers and monospace key columns."""
+    width = max((len(keys) for _, rows in sections for keys, _ in rows), default=0)
+    rows = []
+    for name, entries in sections:
+        rows.append(f"<span foreground='{MUTED}' weight='bold'>{escape(name.upper())}</span>\0nonselectable\x1ftrue")
+        for keys, text in entries:
+            rows.append(f"<span font_family='{MONO}' foreground='{ACCENT}'>{escape(keys.ljust(width))}</span>"
+                        f"   {escape(text)}")
+    return rows
+
+
+def default_source():
+    home = os.path.expanduser("~")
+    if os.environ.get("WAYLAND_DISPLAY") or os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+        return os.path.join(home, ".config/hypr/keybinds.lua")
+    return os.path.join(home, ".config/i3/config")
+
+
+def parse_file(path):
+    with open(path, encoding="utf-8") as handle:
+        text = handle.read()
+    return parse_lua(text) if path.endswith(".lua") else parse_i3(text)
+
+
+def notify(text):
+    if shutil.which("notify-send"):
+        subprocess.run(["notify-send", "-a", "System", "-u", "low",
+                        "-h", "string:x-canonical-private-synchronous:croissant-keys", text])
+    else:
+        print(text, file=sys.stderr)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="croissant-keys", description="Keybinding cheatsheet.")
+    parser.add_argument("--source", help="i3 config or hypr keybinds.lua to read")
+    parser.add_argument("--print", action="store_true", dest="plain", help="print instead of opening rofi")
+    args = parser.parse_args(argv)
+
+    source = args.source or default_source()
+    try:
+        sections = group(parse_file(source))
+    except OSError:
+        notify(f"No keybindings at {source}")
+        return 1
+    if args.plain:
+        sys.stdout.write(render_text(sections))
+        return 0
+    if not shutil.which("rofi"):
+        notify("rofi is not installed")
+        return 1
+    subprocess.run(["rofi", "-dmenu", "-i", "-no-custom", "-markup-rows", "-matching", "fuzzy",
+                    "-no-show-icons", "-selected-row", "1", "-theme", THEME, "-p", "Keys"], input="\n".join(render_rows(sections)), text=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

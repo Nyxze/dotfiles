@@ -1,0 +1,94 @@
+@import "../theme/croissant.rasi"
+
+/* Corners are square: rasi has no clip and no gradient, so the 45 degree cut
+ * this language uses instead of a radius cannot be drawn here at all. Rounding
+ * would be the one surface still speaking the old dialect. */
+
+* {
+    background-color: transparent;
+    text-color:       @text-secondary;
+    font:             "HarmonyOS Sans 12";
+    margin:           0;
+    padding:          0;
+    spacing:          0;
+}
+
+/* The query is a well, not a plate: it sinks below the window the way every
+ * other input in this language does. */
+inputbar {
+    background-color: @bg-deep;
+    border-radius:    0;
+    padding:          12px 16px;
+    spacing:          12px;
+    children:         [ prompt, entry ];
+}
+
+prompt {
+    text-color: @accent;
+}
+
+entry {
+    placeholder:       "";
+    placeholder-color: @text-muted;
+    text-color:        @text-primary;
+}
+
+message {
+    background-color: @bg-raised;
+    border-radius:    0;
+    padding:          8px 16px;
+}
+
+element {
+    border-radius: 0;
+    padding:       8px 12px;
+    spacing:       12px;
+}
+
+element normal.normal {
+    text-color: @text-secondary;
+}
+
+element alternate.normal {
+    text-color: @text-secondary;
+}
+
+element normal.urgent {
+    text-color: @danger;
+}
+
+element alternate.urgent {
+    text-color: @danger;
+}
+
+/* Already running, as opposed to merely selected. rofi names a row
+ * <normal|selected|alternate>.<normal|urgent|active>, in that order. */
+element normal.active {
+    text-color: @info;
+}
+
+element alternate.active {
+    text-color: @info;
+}
+
+element selected.urgent {
+    background-color: @danger;
+    text-color:       @on-accent;
+}
+
+element selected.active {
+    background-color: @info;
+    text-color:       @on-accent;
+}
+
+element-icon {
+    size:              24px;
+    vertical-align:    0.5;
+    background-color:  transparent;
+}
+
+element-text {
+    vertical-align:   0.5;
+    background-color: transparent;
+    text-color:       inherit;
+}

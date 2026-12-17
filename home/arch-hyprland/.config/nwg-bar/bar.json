@@ -1,7 +1,7 @@
 [
   {
     "label": "Lock",
-    "exec": "hyprlock",
+    "exec": "sh -c 'qs -c croissant ipc call lock lock || exec hyprlock'",
     "icon": "/usr/share/nwg-bar/images/system-lock-screen.svg"
   },
   {

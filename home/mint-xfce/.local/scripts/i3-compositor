@@ -1,0 +1,18 @@
+#!/bin/sh
+# Start picom for the i3 session. A software GL renderer (a VM) draws blank
+# Qt windows through GLX, so it gets the plain X renderer. Damage tracking is
+# what keeps it idle: without it every cursor blink repaints both screens in
+# software (Xorg sat at 90% of a core).
+pkill -x picom 2>/dev/null
+command -v picom >/dev/null || exit 0
+config="$HOME/.config/picom/picom.conf"
+backend=glx
+if glxinfo -B 2>/dev/null | grep -qi 'llvmpipe\|softpipe'; then
+    backend=xrender
+fi
+if [ "$backend" = glx ]; then
+    picom --config "$config" --backend glx -b
+    sleep 2
+    pgrep -x picom >/dev/null && exit 0
+fi
+picom --config "$config" --backend xrender --use-damage -b

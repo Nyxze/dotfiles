@@ -1,0 +1,216 @@
+#!/usr/bin/env bash
+# croissant-nightlight: warm the display colour, X11 (redshift) and Wayland (hyprsunset/gammastep).
+set -euo pipefail
+
+NAME=croissant-nightlight
+
+usage() {
+    cat <<'USAGE'
+Usage: croissant-nightlight [COMMAND] [OPTIONS]
+
+Commands:
+  toggle    flip the state (default)
+  on        warm the display
+  off       back to neutral
+  status    print "on" or "off"
+  apply     re-apply the saved state; run it once at login
+
+Options:
+  --temp K    colour temperature in kelvin (default 4000, or $CROISSANT_NIGHTLIGHT_TEMP)
+  --dry-run   print what would run, change nothing
+  -h, --help  show this help
+
+The saved state is $XDG_STATE_HOME/croissant/nightlight ("on" or "off").
+`status` checks the real display first when it can: the hyprsunset process
+on Wayland, the gamma ramp (xrandr) on X11.
+Tools: X11 redshift. Wayland hyprsunset or gammastep.
+CROISSANT_SESSION=x11|wayland forces a session.
+USAGE
+}
+
+DRY=0
+CMD=toggle
+TEMP=${CROISSANT_NIGHTLIGHT_TEMP:-4000}
+
+while [ $# -gt 0 ]; do
+    case $1 in
+        toggle|on|off|status|apply) CMD=$1 ;;
+        --temp) shift; TEMP=${1:-} ;;
+        --temp=*) TEMP=${1#--temp=} ;;
+        --dry-run) DRY=1 ;;
+        -h|--help) usage; exit 0 ;;
+        *) echo "croissant-nightlight: unknown argument '$1'" >&2; usage >&2; exit 2 ;;
+    esac
+    shift
+done
+
+case $TEMP in
+    ''|*[!0-9]*) echo "croissant-nightlight: --temp needs a number of kelvin" >&2; exit 2 ;;
+esac
+if [ "$TEMP" -lt 1000 ] || [ "$TEMP" -gt 10000 ]; then
+    echo "croissant-nightlight: --temp must be between 1000 and 10000" >&2
+    exit 2
+fi
+
+STATE_DIR=${XDG_STATE_HOME:-$HOME/.local/state}/croissant
+STATE_FILE=$STATE_DIR/nightlight
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+notify() { # notify TITLE BODY
+    if [ "$DRY" = 1 ]; then
+        printf 'notify: %s | %s\n' "$1" "$2"
+        return 0
+    fi
+    have notify-send || return 0
+    notify-send -a System -u low -h "string:x-canonical-private-synchronous:$NAME" "$1" "$2" || true
+}
+
+fail() {
+    echo "croissant-nightlight: $1" >&2
+    notify "Night light failed" "$1"
+    exit 1
+}
+
+run() {
+    if [ "$DRY" = 1 ]; then
+        printf '+'
+        printf ' %q' "$@"
+        printf '\n'
+    else
+        "$@" >/dev/null
+    fi
+}
+
+session() {
+    case ${CROISSANT_SESSION:-} in
+        x11|wayland) echo "$CROISSANT_SESSION"; return ;;
+    esac
+    if [ -n "${WAYLAND_DISPLAY:-}" ]; then echo wayland; else echo x11; fi
+}
+
+# --- saved state ------------------------------------------------------------
+saved_state() { # on|off; anything unreadable means off
+    local value
+    value=$(cat "$STATE_FILE" 2>/dev/null || true)
+    [ "$value" = on ] && echo on || echo off
+}
+
+save_state() {
+    [ "$DRY" = 1 ] && return 0
+    mkdir -p -- "$STATE_DIR"
+    printf '%s\n' "$1" > "$STATE_FILE.tmp.$$"
+    mv -f -- "$STATE_FILE.tmp.$$" "$STATE_FILE"
+}
+
+# --- what is really applied -------------------------------------------------
+# Reads `xrandr --verbose` on stdin. Prints "on" if any output has a gamma
+# other than 1.0:1.0:1.0, "off" if gamma is reported and all neutral, and
+# nothing when the driver reports no gamma (the answer is unknown).
+gamma_verdict() {
+    awk '
+        /^[ \t]+Gamma:/ {
+            seen = 1
+            n = split($2, g, ":")
+            for (i = 1; i <= n; i++) if (g[i] + 0 < 0.995 || g[i] + 0 > 1.005) warm = 1
+        }
+        END { if (warm) print "on"; else if (seen) print "off" }'
+}
+
+backend() { # hyprsunset|gammastep|redshift|none
+    case $(session) in
+        wayland)
+            if have hyprsunset; then echo hyprsunset
+            elif have gammastep; then echo gammastep
+            else echo none; fi ;;
+        *)
+            if have redshift; then echo redshift; else echo none; fi ;;
+    esac
+}
+
+package_for() {
+    case $1 in
+        hyprsunset|gammastep|redshift) echo "$1" ;;
+        *) if [ "$(session)" = wayland ]; then echo hyprsunset; else echo redshift; fi ;;
+    esac
+}
+
+# Truth about the display: "on", "off", or "" when it cannot be told cheaply.
+applied_state() {
+    case $(backend) in
+        hyprsunset) pgrep -x hyprsunset >/dev/null 2>&1 && echo on || echo off ;;
+        redshift)
+            have xrandr || return 0
+            xrandr --verbose 2>/dev/null | gamma_verdict || true ;;
+        *) return 0 ;;
+    esac
+}
+
+effective_state() {
+    local saved applied
+    saved=$(saved_state)
+    applied=$(applied_state)
+    # A persistent daemon is authoritative. The X11 gamma ramp is trusted
+    # only when it contradicts nothing the user could have done by hand.
+    if [ -n "$applied" ] && [ "$applied" != "$saved" ]; then
+        save_state "$applied"
+        echo "$applied"
+    else
+        echo "$saved"
+    fi
+}
+
+# --- switching --------------------------------------------------------------
+turn_on() {
+    case $(backend) in
+        hyprsunset)
+            if [ "$DRY" != 1 ] && pgrep -x hyprsunset >/dev/null 2>&1 && have hyprctl; then
+                hyprctl hyprsunset temperature "$TEMP" >/dev/null
+            elif [ "$DRY" = 1 ]; then
+                echo "+ setsid -f hyprsunset -t $TEMP"
+            else
+                setsid -f hyprsunset -t "$TEMP" </dev/null >/dev/null 2>&1
+                sleep 0.3
+                pgrep -x hyprsunset >/dev/null 2>&1 || return 1
+            fi ;;
+        gammastep) run gammastep -P -O "$TEMP" ;;
+        redshift)  run redshift -m randr -P -O "$TEMP" ;;
+        *) fail "$(package_for none) missing (install $(package_for none))" ;;
+    esac
+}
+
+turn_off() {
+    case $(backend) in
+        hyprsunset)
+            if [ "$DRY" = 1 ]; then echo "+ pkill -x hyprsunset"
+            else pkill -x hyprsunset 2>/dev/null || true; fi ;;
+        gammastep) run gammastep -x ;;
+        redshift)  run redshift -m randr -x ;;
+        *) fail "$(package_for none) missing (install $(package_for none))" ;;
+    esac
+}
+
+switch_to() { # switch_to on|off
+    if [ "$1" = on ]; then
+        turn_on || fail "Could not apply ${TEMP}K"
+        save_state on
+        notify "Night light" "On, ${TEMP}K"
+    else
+        turn_off || fail "Could not reset"
+        save_state off
+        notify "Night light" "Off"
+    fi
+}
+
+case $CMD in
+    status) effective_state ;;
+    on) switch_to on ;;
+    off) switch_to off ;;
+    toggle)
+        if [ "$(effective_state)" = on ]; then switch_to off; else switch_to on; fi ;;
+    apply)
+        # Neutral is the default of every backend, so only "on" needs work.
+        if [ "$(saved_state)" = on ]; then
+            [ "$(applied_state)" = on ] || switch_to on
+        fi ;;
+esac

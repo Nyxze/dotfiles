@@ -1,0 +1,10 @@
+[SddmGreeterTheme]
+Name=croissant
+Description=Croissant interface language
+License=MIT
+Type=sddm-theme
+Version=1.0
+MainScript=Main.qml
+Theme-Id=croissant
+Theme-API=2.0
+QtVersion=6

@@ -68,14 +68,27 @@ set_mode() {
     esac
 }
 
-toggle_mode() {
-    local mode=$(tlp-stat -m)
+# True when the text `tlp-stat -m` prints names a battery-side mode. Old TLP
+# says "battery" or "powersave/BAT"; TLP 1.11 prints "performance/PRF",
+# "balanced/BAL" and "power-saver/SAV".
+is_battery_mode() {
+    local mode="${1,,}"
     case "$mode" in
-        battery* ) 
-            pkexec tlp ac;;
+        battery* | bat | bat/* | bat\ * | powersave* | power-saver* | */bat* | */sav* )
+            return 0;;
         * )
-            pkexec tlp bat;;
+            return 1;;
     esac
+}
+
+toggle_mode() {
+    local mode
+    mode=$(tlp-stat -m)
+    if is_battery_mode "$mode"; then
+        pkexec tlp ac
+    else
+        pkexec tlp bat
+    fi
 }
 
 

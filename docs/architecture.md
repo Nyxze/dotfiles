@@ -6,7 +6,7 @@ The repository supports two desktop profiles from one shared base:
 home/
   common/                   files shared by both desktops, including GTK4 app styling
   arch-hyprland/            Hyprland, Waybar, nwg, GTK3/Qt desktop overrides
-  mint-xfce/                i3, Thunar fallback actions, and X11 Endfield backends
+  mint-xfce/                i3 and X11 Croissant backends
 platform/
   arch/                     pacman/AUR provisioning
   mint/                     apt provisioning and Quickshell build
@@ -32,7 +32,7 @@ overlay. It keeps the timestamp/checksum guard and never guesses a deletion.
 ./apply-config
 ./apply-config --profile arch-hyprland hypr waybar
 ./apply-config --profile mint-xfce i3 quickshell
-./capture-config --profile mint-xfce Thunar
+./capture-config --profile mint-xfce .config/i3/config
 ```
 
 The default profile comes from `/etc/os-release`: `arch` selects
@@ -59,7 +59,7 @@ dependencies with APT and does not run `scripts/install-system.sh`.
 Mint provisions Nautilus and Alacritty alongside the Xfce stack. The installer
 sets Brave, Nautilus, and Alacritty as Xfce preferred applications, mirrors the
 browser and directory handlers through XDG MIME defaults, and applies the shared
-Endfield GTK4/Nautilus styling. Thunar remains installed as an Xfce fallback.
+Croissant GTK4/Nautilus styling.  Nautilus is the only file manager on both profiles.
 
 The Mint installer keeps the distribution Qt stack untouched. Quickshell 0.3.1
 is provided through a small Nix flake so its newer Qt runtime stays isolated
@@ -78,7 +78,7 @@ tmux session launcher.
 ## Desktop boundaries
 
 Arch owns Hyprland, Waybar, nwg utilities, GTK3/Qt desktop styling, and the
-Wayland implementations of Endfield panels, notifications, lock screen,
+Wayland implementations of Croissant panels, notifications, lock screen,
 display handling, workspace previews, and window groups.
 
 Mint runs a normal Xfce session and uses i3 only as the window manager.
@@ -95,11 +95,11 @@ possible to Arch/Hyprland: workspace controls and tray at the top, with no Mint
 panel at the bottom. The i3 workspace integration switches these views while
 preserving Xfce's panel and applets as the fallback if the integration stops.
 
-Endfield uses X11 panels and i3 IPC on Mint; its workspace overview shows
+Croissant uses X11 panels and i3 IPC on Mint; its workspace overview shows
 workspace metadata rather than Wayland previews, and its display page opens the
 native Xfce settings.
 
-Common Endfield components may use desktop-independent services such as
+Common Croissant components may use desktop-independent services such as
 PipeWire, BlueZ, NetworkManager, Calendar, and the sidebar UI. Backend files
 are always profile-owned. Common files do not import Hyprland, Wayland, or call
 `hyprctl` or `wl-copy`.

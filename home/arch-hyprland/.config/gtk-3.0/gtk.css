@@ -1,4 +1,4 @@
-@import url("../theme/endfield.css");
+@import url("../theme/croissant.css");
 
 /* GTK3 resolves a theme's named colours while parsing that theme, and Adwaita
  * is compiled down to literal hex besides, so redefining a colour here never
@@ -148,10 +148,11 @@ button:checked {
     color: @on-accent;
 }
 
-/* Primary takes the accent as a fill, secondary as a hairline. */
+/* Primary takes the accent as a fill, secondary as a hairline in the line
+ * colour: an accent outline made the cancel as loud as the confirm. */
 dialog .dialog-action-box button,
 messagedialog .dialog-action-box button {
-    border: 1px solid @accent;
+    border: 1px solid @line;
     color: @text-primary;
     background-color: @bg-raised;
 }
@@ -165,10 +166,6 @@ messagedialog .dialog-action-box button.suggested-action {
 
 button:disabled {
     color: @text-muted;
-}
-
-headerbar button.titlebutton:hover {
-    background-color: @bg-raised;
 }
 
 /* --- Rows --- */
@@ -189,13 +186,6 @@ treeview.view:hover:not(:selected) {
     box-shadow: inset 0 -2px 0 @text-muted;
 }
 
-/* A menu already sits on the raised surface, so its rows need the step above
- * it rather than the same value again. */
-menuitem:hover {
-    background-color: @line;
-    color: @text-primary;
-}
-
 /* --- Scrollbars --- */
 
 scrollbar,
@@ -207,8 +197,6 @@ scrollbar trough {
 scrollbar slider {
     background-color: @line;
     border: none;
-    min-width: 8px;
-    min-height: 8px;
 }
 
 scrollbar slider:hover {
@@ -271,4 +259,194 @@ scale highlight {
 
 spinner {
     color: @accent;
+}
+
+/* --- Floating plates and window chrome (shared with the GTK4 rework) ---
+ * Texture lives on the window ground and nowhere else: a menu or a tooltip
+ * carries text, and a stripe behind a label is what made them tiring to read.
+ * They are flat plates with a hairline; the highlighted row is the step above
+ * the plate plus a 4px accent rail on the leading edge. */
+
+menu,
+.menu,
+.context-menu,
+.popup,
+popover.background > contents {
+    background-image: none;
+    box-shadow: none;
+}
+
+menuitem {
+    border-radius: 0;
+    background-image: none;
+}
+
+menuitem:hover,
+menuitem:focus,
+popover.background row:hover,
+popover.background modelbutton:hover,
+popover.background modelbutton:focus {
+    background-color: alpha(@text-primary, 0.08);
+    background-image: none;
+    color: @text-primary;
+    box-shadow: inset 4px 0 0 @accent;
+}
+
+/* Shortcuts are data: muted, small and monospaced, so a column of them lines
+ * up on the right. */
+menuitem accelerator,
+menuitem label.accelerator,
+popover.background modelbutton label.accelerator {
+    font-family: "NotoMono Nerd Font", monospace;
+    font-size: 11px;
+    color: @text-muted;
+    margin-left: 24px;
+}
+
+menu separator,
+menuitem separator,
+popover.background separator {
+    background-color: @line;
+    background-image: none;
+    min-height: 1px;
+    margin: 4px 0;
+}
+
+menuitem arrow {
+    color: @text-muted;
+}
+
+/* A tooltip is a plate, not a bubble. */
+tooltip,
+tooltip.background {
+    background-color: @bg-raised;
+    background-image: none;
+    color: @text-primary;
+    border: 1px solid @line;
+    border-radius: 0;
+    box-shadow: none;
+    text-shadow: none;
+}
+
+tooltip *,
+tooltip.background * {
+    background-color: transparent;
+    background-image: none;
+    color: @text-primary;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+/* Window controls are plates like every other button, not discs. Hover raises
+ * the surface; close answers in the danger colour as text, so it warns without
+ * filling. The neutral underline of ordinary buttons is switched off here:
+ * a window control is not a row. */
+.titlebutton,
+button.titlebutton,
+headerbar button,
+headerbar button.titlebutton {
+    background-image: none;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+.titlebutton:hover,
+button.titlebutton:hover,
+headerbar button:hover,
+headerbar button.titlebutton:hover {
+    background-color: @bg-raised;
+    color: @text-primary;
+    box-shadow: none;
+}
+
+.titlebutton.close:hover,
+button.titlebutton.close:hover,
+headerbar button.titlebutton.close:hover {
+    color: @danger;
+}
+
+/* Dialog buttons: the primary is an accent plate with dark text, the
+ * destructive one a danger plate with dark text. Every state is restated
+ * because Adwaita's own gradients are compiled in and shade the fill. */
+button.suggested-action,
+button.suggested-action:hover,
+button.suggested-action:active {
+    background-color: @accent;
+    background-image: none;
+    color: @on-accent;
+    border-color: @accent;
+    box-shadow: none;
+}
+
+button.destructive-action,
+button.destructive-action:hover,
+button.destructive-action:active {
+    background-color: @danger;
+    background-image: none;
+    color: @on-accent;
+    border-color: @danger;
+    box-shadow: none;
+}
+
+/* Switch: on is the accent, off a raised plate with a hairline. DESIGN.md
+ * keeps the switch as the one pill, so its radius is left to the theme. */
+switch {
+    background-color: @bg-raised;
+    background-image: none;
+    border: 1px solid @line;
+    box-shadow: none;
+    text-shadow: none;
+}
+
+switch:checked {
+    background-color: @accent;
+    border-color: @accent;
+}
+
+switch slider {
+    background-color: @text-muted;
+    background-image: none;
+    border: none;
+    box-shadow: none;
+}
+
+switch:checked slider {
+    background-color: @on-accent;
+}
+
+/* Scale: a thin trough that sinks, an accent value fill, a square handle. */
+scale trough {
+    background-color: @bg-deep;
+    background-image: none;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+scale highlight {
+    border-radius: 0;
+}
+
+scale slider {
+    background-color: @text-secondary;
+    background-image: none;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+scale slider:hover {
+    background-color: @text-primary;
+}
+
+/* Scrollbar: a 4px hairline per axis, square. */
+scrollbar slider {
+    border-radius: 0;
+}
+
+scrollbar.vertical slider {
+    min-width: 4px;
+}
+
+scrollbar.horizontal slider {
+    min-height: 4px;
 }

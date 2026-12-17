@@ -1,0 +1,550 @@
+/* GTK 3 preview for Mint/Thunar. Keep Adwaita's widget details and replace
+ * its visible surfaces with the shared Croissant palette. */
+@import url("resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained-dark.css");
+
+@define-color bg-deep #0B1118;
+@define-color bg-panel #111A23;
+@define-color bg-raised #1B2733;
+@define-color line #3A4A59;
+@define-color text-primary #E8EDF1;
+@define-color text-secondary #AAB7C2;
+@define-color text-muted #8A99A6;
+@define-color accent #FFD400;
+@define-color accent-soft #FFE14D;
+@define-color info #4B9BFF;
+@define-color success #8BD32E;
+@define-color danger #FF6B45;
+@define-color on-accent #0B1118;
+
+/* A fine orthogonal grid belongs on large grounds. Keep the contrast low so
+ * names and thumbnails remain easier to read than the material behind them. */
+window,
+window:backdrop,
+dialog,
+dialog:backdrop,
+.background,
+.background:backdrop,
+.view,
+.view:backdrop,
+iconview.view,
+iconview.view:backdrop,
+treeview.view,
+treeview.view:backdrop,
+scrolledwindow > viewport,
+scrolledwindow > viewport:backdrop {
+    background-color: @bg-panel;
+    background-image:
+        repeating-linear-gradient(0deg,
+            rgba(232, 237, 241, 0.010) 0px,
+            rgba(232, 237, 241, 0.010) 1px,
+            transparent 1px, transparent 4.5px),
+        repeating-linear-gradient(90deg,
+            rgba(232, 237, 241, 0.010) 0px,
+            rgba(232, 237, 241, 0.010) 1px,
+            transparent 1px, transparent 4.5px);
+    color: @text-primary;
+}
+
+headerbar,
+headerbar:backdrop,
+.titlebar,
+.titlebar:backdrop,
+menubar,
+menubar:backdrop,
+toolbar,
+toolbar:backdrop,
+.toolbar,
+.toolbar:backdrop,
+statusbar,
+statusbar:backdrop,
+notebook > header {
+    background-color: @bg-panel;
+    background-image: none;
+    color: @text-secondary;
+    border-color: @line;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+.sidebar,
+.sidebar:backdrop,
+placessidebar,
+placessidebar:backdrop,
+.sidebar list,
+.sidebar list:backdrop,
+stacksidebar list,
+stacksidebar list:backdrop {
+    background-color: @bg-panel;
+    color: @text-secondary;
+    border-color: @line;
+}
+
+/* i3 already marks focus at the window border. Keep the interior identical
+ * when GTK marks a window as backdrop. */
+.thunar .sidebar .view:backdrop,
+.thunar .standard-view .view:backdrop {
+    background-color: @bg-panel;
+    color: @text-primary;
+}
+
+/* Keep all GTK 3 pane handles visible and easy to grab. */
+paned > separator {
+    background-color: @text-muted;
+    background-image: none;
+    border: none;
+}
+
+/* An 8px hit area carries a lighter 2px gray line. */
+paned.horizontal > separator {
+    min-width: 6px;
+    margin: 0;
+    padding: 0;
+    background-color: @text-muted;
+    background-image: none;
+}
+
+paned.horizontal > separator:hover {
+    background-color: @accent;
+}
+
+paned.vertical > separator {
+    min-height: 6px;
+    margin: 0;
+    padding: 0;
+    background-color: @text-muted;
+    background-image: none;
+}
+
+paned.vertical > separator:hover {
+    background-color: @accent;
+}
+
+/* Menus and floating plates are flat: they carry text, so the hatch that used
+ * to sit here is gone and only the window ground keeps a texture. */
+menu,
+.menu,
+.context-menu,
+.popup,
+popover.background > contents,
+tooltip,
+tooltip.background {
+    background-color: @bg-raised;
+    background-image: none;
+    color: @text-primary;
+    border: 1px solid @line;
+    border-radius: 0;
+}
+
+popover.background {
+    background-color: transparent;
+    background-image: none;
+}
+
+entry,
+spinbutton:not(.vertical) {
+    background-color: @bg-deep;
+    background-image: none;
+    color: @text-primary;
+    border-color: @line;
+    border-radius: 0;
+    box-shadow: none;
+    caret-color: @accent;
+}
+
+entry:focus {
+    box-shadow: inset 0 0 0 2px @accent;
+}
+
+button,
+button.flat,
+button.toggle {
+    background-image: none;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+button:hover,
+row:hover {
+    background-color: @bg-raised;
+    color: @text-primary;
+    box-shadow: inset 0 -2px 0 @text-muted;
+}
+
+button:active {
+    background-color: @bg-raised;
+    box-shadow: inset 4px 0 0 @accent;
+}
+
+button:checked,
+check:checked,
+radio:checked,
+switch:checked,
+progressbar progress,
+levelbar block.filled,
+scale highlight {
+    background-color: @accent;
+    background-image: none;
+    color: @on-accent;
+    border-color: @accent;
+}
+
+selection,
+entry selection,
+textview text selection {
+    background-color: @accent;
+    background-image: none;
+    color: @on-accent;
+}
+
+/* A selected row outside the sidebar is a flat accent plate: the hatch means
+ * "the chosen place" and lives only on the sidebar's banner below, so a list
+ * or a tree never carries texture behind its labels. */
+iconview.view:selected,
+iconview.view:selected:focus,
+iconview.view:selected:backdrop,
+treeview.view:selected,
+treeview.view:selected:focus,
+treeview.view:selected:backdrop,
+row:selected,
+row:selected:hover,
+row:selected:backdrop {
+    background-color: @accent;
+    background-image: none;
+    color: @on-accent;
+    border-radius: 0;
+    box-shadow: inset 0 0 0 2px @on-accent;
+}
+
+/* The sidebar's active place keeps the shell's banner: a dark hatch crosses
+ * the fill and translucent diagonal bands soften its right edge. The tail
+ * occupies one fifth of the selected cell's width. */
+.sidebar row:selected,
+.sidebar row:selected:hover,
+.sidebar row:selected:backdrop,
+placessidebar row:selected,
+placessidebar row:selected:hover,
+placessidebar row:selected:backdrop {
+    background-color: @accent;
+    background-image:
+        repeating-linear-gradient(135deg,
+            rgba(11, 17, 24, 0.16) 0px,
+            rgba(11, 17, 24, 0.16) 1px,
+            transparent 1px, transparent 3.2px),
+        linear-gradient(110deg,
+            transparent 0%, transparent 34%,
+            rgba(17, 26, 35, 0.38) 34%,
+            rgba(17, 26, 35, 0.38) 67%,
+            rgba(17, 26, 35, 0.54) 67%);
+    background-size: auto, 20% 100%;
+    background-position: 0 0, right top;
+    background-repeat: repeat, no-repeat;
+    color: @on-accent;
+    border-radius: 0;
+    box-shadow: inset 0 0 0 2px @on-accent;
+}
+
+/* Thunar's file pane uses ExoIconView, whose cells are styled through .view
+ * rather than GTK's iconview node. Preserve the yellow folder glyphs by
+ * selecting files with a raised dark plate, yellow label and yellow border. */
+.thunar .standard-view .view:selected,
+.thunar .standard-view .view:selected:focus,
+.thunar .standard-view .view:selected:backdrop,
+widget.view:selected,
+widget.view:selected:focus,
+widget.view:selected:backdrop,
+widget.view.cell:selected,
+widget.view.cell:selected:focus,
+widget.view.cell:selected:backdrop,
+widget.view.cell:selected:hover {
+    background-color: @bg-raised;
+    background-image:
+        linear-gradient(@accent, @accent),
+        linear-gradient(@accent, @accent),
+        linear-gradient(@accent, @accent),
+        linear-gradient(@accent, @accent);
+    background-size: 2px 100%, 2px 100%, 100% 2px, 100% 2px;
+    background-position: left top, right top, left top, left bottom;
+    background-repeat: no-repeat;
+    color: @accent-soft;
+    border: none;
+    border-radius: 0;
+    box-shadow: 0 0 0 2px @accent;
+    outline: none;
+}
+
+/* The shortcuts pane also marks the current location as :active when the
+ * file pane has keyboard focus. Keep its yellow banner in either state. */
+.thunar .sidebar .view:selected,
+.thunar .sidebar .view:selected:backdrop,
+.thunar .sidebar .view:active,
+.thunar .sidebar .view:active:backdrop {
+    background-color: @accent;
+    background-image:
+        repeating-linear-gradient(135deg,
+            rgba(11, 17, 24, 0.16) 0px,
+            rgba(11, 17, 24, 0.16) 1px,
+            transparent 1px, transparent 3.2px),
+        linear-gradient(110deg,
+            transparent 0%, transparent 34%,
+            rgba(17, 26, 35, 0.38) 34%,
+            rgba(17, 26, 35, 0.38) 67%,
+            rgba(17, 26, 35, 0.54) 67%);
+    background-size: auto, 20% 100%;
+    background-position: 0 0, right top;
+    background-repeat: repeat, no-repeat;
+    color: @on-accent;
+    border-radius: 0;
+    box-shadow: inset 0 0 0 2px @on-accent;
+}
+
+iconview.view:hover:not(:selected),
+treeview.view:hover:not(:selected) {
+    background-color: @bg-raised;
+    background-image: none;
+    color: @text-primary;
+    box-shadow: inset 0 -2px 0 @text-muted;
+}
+
+scrollbar slider {
+    background-color: @line;
+    border-radius: 0;
+}
+
+scrollbar slider:hover {
+    background-color: @text-muted;
+}
+
+scrollbar slider:active {
+    background-color: @accent;
+}
+
+*:link {
+    color: @info;
+}
+
+*:focus-visible {
+    outline-color: @accent;
+}
+
+/* --- Floating plates and window chrome (shared with the GTK4 rework) ---
+ * Texture lives on the window ground and nowhere else: a menu or a tooltip
+ * carries text, and a stripe behind a label is what made them tiring to read.
+ * They are flat plates with a hairline; the highlighted row is the step above
+ * the plate plus a 4px accent rail on the leading edge. */
+
+menu,
+.menu,
+.context-menu,
+.popup,
+popover.background > contents {
+    background-image: none;
+    box-shadow: none;
+}
+
+menuitem {
+    border-radius: 0;
+    background-image: none;
+}
+
+menuitem:hover,
+menuitem:focus,
+popover.background row:hover,
+popover.background modelbutton:hover,
+popover.background modelbutton:focus {
+    background-color: alpha(@text-primary, 0.08);
+    background-image: none;
+    color: @text-primary;
+    box-shadow: inset 4px 0 0 @accent;
+}
+
+/* Shortcuts are data: muted, small and monospaced, so a column of them lines
+ * up on the right. */
+menuitem accelerator,
+menuitem label.accelerator,
+popover.background modelbutton label.accelerator {
+    font-family: "NotoMono Nerd Font", monospace;
+    font-size: 11px;
+    color: @text-muted;
+    margin-left: 24px;
+}
+
+menu separator,
+menuitem separator,
+popover.background separator {
+    background-color: @line;
+    background-image: none;
+    min-height: 1px;
+    margin: 4px 0;
+}
+
+menuitem arrow {
+    color: @text-muted;
+}
+
+/* A tooltip is a plate, not a bubble. */
+tooltip,
+tooltip.background {
+    background-color: @bg-raised;
+    background-image: none;
+    color: @text-primary;
+    border: 1px solid @line;
+    border-radius: 0;
+    box-shadow: none;
+    text-shadow: none;
+}
+
+tooltip *,
+tooltip.background * {
+    background-color: transparent;
+    background-image: none;
+    color: @text-primary;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+/* Window controls are plates like every other button, not discs. Hover raises
+ * the surface; close answers in the danger colour as text, so it warns without
+ * filling. The neutral underline of ordinary buttons is switched off here:
+ * a window control is not a row. */
+.titlebutton,
+button.titlebutton,
+headerbar button,
+headerbar button.titlebutton {
+    background-image: none;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+.titlebutton:hover,
+button.titlebutton:hover,
+headerbar button:hover,
+headerbar button.titlebutton:hover {
+    background-color: @bg-raised;
+    color: @text-primary;
+    box-shadow: none;
+}
+
+.titlebutton.close:hover,
+button.titlebutton.close:hover,
+headerbar button.titlebutton.close:hover {
+    color: @danger;
+}
+
+/* Dialog buttons: the primary is an accent plate with dark text, the
+ * destructive one a danger plate with dark text. Every state is restated
+ * because Adwaita's own gradients are compiled in and shade the fill. */
+button.suggested-action,
+button.suggested-action:hover,
+button.suggested-action:active {
+    background-color: @accent;
+    background-image: none;
+    color: @on-accent;
+    border-color: @accent;
+    box-shadow: none;
+}
+
+button.destructive-action,
+button.destructive-action:hover,
+button.destructive-action:active {
+    background-color: @danger;
+    background-image: none;
+    color: @on-accent;
+    border-color: @danger;
+    box-shadow: none;
+}
+
+/* Switch: on is the accent, off a raised plate with a hairline. DESIGN.md
+ * keeps the switch as the one pill, so its radius is left to the theme. */
+switch {
+    background-color: @bg-raised;
+    background-image: none;
+    border: 1px solid @line;
+    box-shadow: none;
+    text-shadow: none;
+}
+
+switch:checked {
+    background-color: @accent;
+    border-color: @accent;
+}
+
+switch slider {
+    background-color: @text-muted;
+    background-image: none;
+    border: none;
+    box-shadow: none;
+}
+
+switch:checked slider {
+    background-color: @on-accent;
+}
+
+/* Scale: a thin trough that sinks, an accent value fill, a square handle. */
+scale trough {
+    background-color: @bg-deep;
+    background-image: none;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+scale highlight {
+    border-radius: 0;
+}
+
+scale slider {
+    background-color: @text-secondary;
+    background-image: none;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+scale slider:hover {
+    background-color: @text-primary;
+}
+
+/* Scrollbar: a 4px hairline per axis, square. */
+scrollbar slider {
+    border-radius: 0;
+}
+
+scrollbar.vertical slider {
+    min-width: 4px;
+}
+
+scrollbar.horizontal slider {
+    min-height: 4px;
+}
+
+/* xfce4-notifyd toasts: the shell's plate, a 4px rail for "something to read". */
+#XfceNotifyWindow {
+    background-color: @bg-panel;
+    background-image: none;
+    border: 1px solid @line;
+    border-left: 4px solid @accent;
+    border-radius: 0;
+    color: @text-primary;
+    box-shadow: none;
+}
+
+#XfceNotifyWindow label#summary {
+    color: @text-primary;
+    font-weight: 600;
+}
+
+#XfceNotifyWindow label#body {
+    color: @text-secondary;
+}
+
+#XfceNotifyWindow button {
+    background-image: none;
+    background-color: @bg-raised;
+    border: 1px solid @line;
+    border-radius: 0;
+    color: @text-secondary;
+}
+
+#XfceNotifyWindow button:hover {
+    background-color: @accent;
+    color: @on-accent;
+}

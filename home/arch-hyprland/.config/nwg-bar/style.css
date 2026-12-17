@@ -1,10 +1,10 @@
-/* Endfield power menu.
+/* Croissant power menu.
  *
  * A modal surface: the scrim is what separates it from the desktop, so the
  * plate itself needs no shadow. Corners stay square — GTK cannot clip the
  * 45 degree cut, and painting one over a scrimmed wallpaper would not join. */
 
-@import "../theme/endfield.css";
+@import "../theme/croissant.css";
 
 window {
     background-color: alpha(@bg-deep, 0.8);

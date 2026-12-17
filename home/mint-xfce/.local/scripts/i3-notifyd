@@ -1,0 +1,9 @@
+#!/bin/sh
+# Keep xfce4-notifyd as the notification server, but draw its toasts with the
+# shell's plate and park them bottom-right, clear of the top strip.
+xfconf-query -c xfce4-notifyd -p /notify-location -s bottom-right >/dev/null 2>&1
+pkill -x xfce4-notifyd 2>/dev/null
+sleep 0.5
+bin=$(ls /usr/lib/*/xfce4/notifyd/xfce4-notifyd 2>/dev/null | head -n 1)
+[ -n "$bin" ] || exit 0
+GTK_THEME=Croissant setsid "$bin" >/dev/null 2>&1 &

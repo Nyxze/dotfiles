@@ -1,0 +1,9 @@
+[Unit]
+Description=Croissant Quickshell session
+PartOf=graphical-session.target
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/qs -c croissant
+Restart=always
+RestartSec=2

@@ -1,0 +1,293 @@
+#!/usr/bin/env python3
+"""Launch and inspect a persistent Mint desktop in QEMU."""
+
+import argparse
+from contextlib import contextmanager
+import fcntl
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+
+DEFAULT_STATE = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "dotfiles/mint-preview"
+GPU = {
+    "driver": "virtio-vga", "id": "gpu", "max_outputs": 2,
+    "outputs": [{"name": "Laptop", "xres": 1280, "yres": 800},
+                {"name": "External", "xres": 1440, "yres": 900}],
+}
+
+
+@contextmanager
+def connection(path):
+    with socket.socket(socket.AF_UNIX) as sock:
+        sock.settimeout(18)
+        sock.connect(str(path))
+        with sock.makefile("rwb", buffering=0) as stream:
+            yield stream
+
+
+def send(stream, message):
+    stream.write(json.dumps(message).encode() + b"\n")
+
+
+@contextmanager
+def qmp(state):
+    with connection(state / "qmp.sock") as stream:
+        json.loads(stream.readline())
+
+        def execute(command, **arguments):
+            send(stream, {"execute": command, "arguments": arguments})
+            while response := stream.readline():
+                answer = json.loads(response)
+                if "return" in answer:
+                    return answer["return"]
+                if "error" in answer:
+                    raise RuntimeError(answer["error"]["desc"])
+            raise RuntimeError("The VM monitor disconnected")
+
+        execute("qmp_capabilities")
+        yield execute
+
+
+def guest(state, action, **arguments):
+    with connection(state / "preview.sock") as stream:
+        time.sleep(.1)
+        send(stream, {"action": action, **arguments})
+        response = json.loads(stream.readline())
+    if "error" in response:
+        raise RuntimeError(response["error"])
+    return response["result"]
+
+
+def run_vm(state, headless):
+    iso = Path((state / "iso-path").read_text().strip())
+    kernel, initrd = state / "boot/vmlinuz", state / "boot/initrd.lz"
+    disk = state / "writable.img"
+    for asset in (iso, kernel, initrd, disk):
+        if not asset.is_file():
+            raise RuntimeError(f"Missing preview asset {asset}")
+    env = os.environ.copy()
+    modules = state / "qemu/usr/lib/qemu"
+    if (modules / "hw-display-virtio-vga.so").is_file():
+        env["QEMU_MODULE_DIR"] = str(modules)
+    with (state / "run.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError("The Mint VM is already running")
+        for name in ("qmp.sock", "preview.sock"):
+            endpoint = state / name
+            if endpoint.is_socket():
+                with socket.socket(socket.AF_UNIX) as probe:
+                    if probe.connect_ex(str(endpoint)) == 0:
+                        raise RuntimeError("The Mint VM is already running")
+                endpoint.unlink()
+        return subprocess.call([
+            "qemu-system-x86_64", "-name", "Mint Endfield",
+            "-machine", "q35,accel=kvm", "-cpu", "host", "-smp", "4", "-m", "6144",
+            "-vga", "none", "-device", json.dumps(GPU),
+            "-serial", "none", "-parallel", "none",
+            "-display", "none" if headless else "gtk,show-tabs=on,zoom-to-fit=off",
+            "-device", "qemu-xhci", "-device", "usb-tablet",
+            "-netdev", "user,id=net", "-device", "virtio-net-pci,netdev=net",
+            "-drive", f"file={disk},format=raw,if=virtio", "-cdrom", str(iso),
+            "-kernel", str(kernel), "-initrd", str(initrd),
+            "-append", "boot=casper persistent noprompt noeject quiet splash --",
+            "-qmp", f"unix:{state / 'qmp.sock'},server=on,wait=off",
+            "-chardev", f"socket,id=control,path={state / 'preview.sock'},server=on,wait=off",
+            "-device", "virtio-serial-pci", "-device", "virtserialport,chardev=control,name=dev.endfield.preview",
+            "-no-reboot",
+        ], env=env)
+
+
+def snapshot(execute, directory, name):
+    for head, output in enumerate(("laptop", "external")):
+        execute("screendump", device="gpu", head=head,
+                filename=str(directory / f"{name}-{output}.png"), format="png")
+
+
+def press(execute, *keys):
+    execute("send-key", keys=[{"type": "qcode", "data": key} for key in keys], **{"hold-time": 65})
+
+
+def eventually(check):
+    for _ in range(40):
+        result = check()
+        if result:
+            return result
+        time.sleep(.2)
+    raise RuntimeError("The desktop did not reach the expected state")
+
+
+def walk(node):
+    yield node
+    for child in node["nodes"] + node["floating_nodes"]:
+        yield from walk(child)
+
+
+def windows(report, workspace=5):
+    node = next((node for node in walk(report["tree"])
+                 if node["type"] == "workspace" and node.get("num") == workspace), None)
+    return [child for child in walk(node) if child["window"]] if node else []
+
+
+def verify_layout(report, number, output):
+    active = next((ws for ws in report["workspaces"] if ws["focused"]), None)
+    monitor = next((display for display in report["outputs"] if display["name"] == output), None)
+    if not active or not monitor or (active["num"], active["output"]) != (number, output):
+        return False
+    docks = report["panels"]
+    rect = monitor["rect"]
+    return (len(docks) == 1 and (docks[0]["x"], docks[0]["y"], docks[0]["width"]) ==
+            (rect["x"], rect["y"], rect["width"]) and bool(docks[0]["clip"]) == bool(number))
+
+
+def verify_pixels(execute, report):
+    active = next(window for window in windows(report) if window["focused"])
+    monitor = next(out["rect"] for out in report["outputs"] if out["name"] == "Virtual-2")
+    x = active["rect"]["x"] - monitor["x"]
+    y = active["rect"]["y"] - monitor["y"]
+    if active["current_border_width"] != 2 or (x, y) != (4, 32):
+        raise RuntimeError(f"Expected a 2px border at (4, 32), received {active['rect']}")
+
+    with tempfile.TemporaryDirectory() as temporary:
+        frame = Path(temporary) / "external.ppm"
+        execute("screendump", device="gpu", head=1, filename=str(frame), format="ppm")
+        with frame.open("rb") as stream:
+            if stream.readline().strip() != b"P6":
+                raise RuntimeError("Unexpected framebuffer format")
+            width, _ = map(int, stream.readline().split())
+            if stream.readline().strip() != b"255":
+                raise RuntimeError("Unexpected framebuffer color depth")
+            pixels = stream.read()
+
+    def pixel(px, py):
+        offset = (py * width + px) * 3
+        return "#" + pixels[offset:offset + 3].hex().upper()
+
+    actual = [pixel(x + offset, y + 100) for offset in range(3)]
+    if actual != ["#CCA900", "#CCA900", "#0B1118"]:
+        raise RuntimeError(f"Unexpected focus border and terminal colors {actual}")
+    return {"focus_border": actual[0], "terminal_background": actual[2], "frame_origin": [x, y]}
+
+
+def check_desktop(state, directory):
+    result = {}
+    terminals = set()
+
+    def inspect():
+        return guest(state, "state")
+
+    def record(execute, name, number, output, count=None):
+        def match():
+            report = inspect()
+            if number == 5:
+                terminals.update(window["id"] for window in windows(report)
+                                 if window["window_properties"].get("class") == "Alacritty")
+            if verify_layout(report, number, output) and (count is None or len(windows(report)) == count):
+                return report
+        try:
+            report = eventually(match)
+        except RuntimeError as error:
+            raise RuntimeError(f"{name}: expected workspace {number} on {output}, with {count} test windows") from error
+        snapshot(execute, directory, name)
+        result[name] = {
+            "workspace": number, "output": output, "panel": report["panels"][0],
+            "windows": [{key: window[key] for key in ("rect", "focused", "current_border_width", "window_properties")}
+                        for window in windows(report, workspace=number)],
+        }
+        return report
+
+    def launcher_test(execute, name, count):
+        press(execute, "meta_l", "f")
+        launcher = eventually(lambda: inspect()["launcher"])
+        if launcher["x"] < 1280:
+            raise RuntimeError(f"Rofi opened on the laptop instead of the focused screen: {launcher}")
+        snapshot(execute, directory, name)
+        result[name] = launcher
+        press(execute, "meta_l", "f4")
+        eventually(lambda: inspect()["launcher"] is None and len(windows(inspect())) == count)
+
+    if windows(inspect()):
+        raise RuntimeError("Workspace 5 must be empty before running the preview check")
+    try:
+        with qmp(state) as execute:
+            guest(state, "screen", mode="extended")
+            press(execute, "meta_l", "0")
+            record(execute, "01-native", 0, "Virtual-1")
+            press(execute, "meta_l", "5")
+            record(execute, "02-empty", 5, "Virtual-2", 0)
+            launcher_test(execute, "02-launcher-empty", 0)
+            for count, name in enumerate(("03-terminal", "04-two-tiles", "05-three-tiles"), 1):
+                press(execute, "meta_l", "ret")
+                report = record(execute, name, 5, "Virtual-2", count)
+                if count == 1:
+                    result[name]["colors"] = verify_pixels(execute, report)
+            tiles = [window["rect"] for window in windows(report)]
+            if len({tile["x"] for tile in tiles}) != 2 or len({tile["y"] for tile in tiles}) != 2:
+                raise RuntimeError(f"Expected a nested split for three terminals, received {tiles}")
+            press(execute, "meta_l", "f4")
+            record(execute, "06-close", 5, "Virtual-2", 2)
+            guest(state, "screen", mode="laptop")
+            record(execute, "07-unplug", 5, "Virtual-1", 2)
+            guest(state, "screen", mode="extended")
+            record(execute, "08-replug", 5, "Virtual-2", 2)
+            launcher_test(execute, "09-launcher", 2)
+            press(execute, "meta_l", "f4")
+            eventually(lambda: len(windows(inspect())) == 1)
+            press(execute, "meta_l", "f4")
+            eventually(lambda: not windows(inspect()))
+    except BaseException:
+        if terminals:
+            try:
+                guest(state, "close-check-tiles", ids=sorted(terminals))
+            except (OSError, ValueError, RuntimeError) as error:
+                print(f"mint-preview: cleanup failed: {error}", file=sys.stderr)
+        raise
+    (directory / "mint-session.json").write_text(json.dumps(result, indent=2) + "\n")
+    print(f"Verified the Mint session and saved captures to {directory}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--state-dir", type=Path, default=DEFAULT_STATE, help="directory with prepared VM assets")
+    commands = parser.add_subparsers(dest="action", required=True)
+    commands.add_parser("run", help="open the prepared VM").add_argument("--headless", action="store_true")
+    commands.add_parser("screen", help="change the virtual display layout").add_argument("mode", choices=("laptop", "extended", "external"))
+    for name in ("capture", "check"):
+        commands.add_parser(name, help=f"{name} the running desktop").add_argument("directory", type=Path)
+    commands.add_parser("stop", help="request a clean shutdown of the VM")
+    args = parser.parse_args()
+    state = args.state_dir.expanduser().resolve()
+    if args.action == "run":
+        return run_vm(state, args.headless)
+    if args.action == "screen":
+        print(guest(state, "screen", mode=args.mode), end="")
+    elif args.action == "stop":
+        try:
+            guest(state, "shutdown")
+        except (OSError, ValueError):
+            if (state / "qmp.sock").is_socket():
+                with qmp(state) as execute:
+                    execute("system_powerdown")
+    else:
+        directory = args.directory.resolve()
+        directory.mkdir(parents=True, exist_ok=True)
+        if args.action == "check":
+            check_desktop(state, directory)
+        else:
+            with qmp(state) as execute:
+                snapshot(execute, directory, "mint")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, RuntimeError) as error:
+        sys.exit(f"mint-preview: {error}")

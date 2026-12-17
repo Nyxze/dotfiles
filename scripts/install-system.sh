@@ -8,11 +8,10 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SHELL_DIR="$ROOT/home/common/.config/quickshell/endfield"
+SHELL_DIR="$ROOT/home/common/.config/quickshell/croissant"
 PALETTE="$ROOT/home/common/.config/theme"
-SDDM_SOURCE="$ROOT/system/sddmun-tmux"
-THEME="$SDDM_SOURCE/themes/endfield"
-DEST=/usr/share/sddm/themes/endfield
+THEME="$ROOT/system/sddm/themes/croissant"
+DEST=/usr/share/sddm/themes/croissant
 
 # Components that are already pure QtQuick and carry no Quickshell import, so
 # they cross over untouched.
@@ -72,18 +71,16 @@ stage() {
         done
     done
 
-    # The clouds are baked by home/common/.config/theme/pointcloud.py from raw XYZ dumps
-    # that do not live in this repository. What ships is the texture pair.
-    local scenes="${CROISSANT_SCENES_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/theme/scenes}"
+    local scenes="${CROISSANT_SCENES_DIR:-$HOME/.config/theme/scenes}"
+    local scene=blackhole poster="$PALETTE/wallpapers/blackhole.jpg"
     if [ -f "$scenes/blackhole-closeup.jpg" ]; then
-        install -Dm644 "$scenes/blackhole-closeup.jpg" "$THEME/backdrop/blackhole.jpg"
-    elif [ -f "$THEME/backdrop/blackhole.jpg" ]; then
-        unlink "$THEME/backdrop/blackhole.jpg"
+        scene=blackhole-closeup
+        poster="$scenes/blackhole-closeup.jpg"
     fi
-    if [ -f "$scenes/blackhole-closeup.jpg" ] && [ -f "$scenes/blackhole-closeup.mp4" ]; then
-        install -Dm644 "$scenes/blackhole-closeup.mp4" "$THEME/backdrop/blackhole.mp4"
-    elif [ -f "$THEME/backdrop/blackhole.mp4" ]; then
-        unlink "$THEME/backdrop/blackhole.mp4"
+    install -Dm644 "$poster" "$THEME/backdrop/blackhole.jpg"
+    rm -f "$THEME/backdrop/blackhole.mp4"
+    if [ -f "$scenes/$scene.mp4" ]; then
+        install -Dm644 "$scenes/$scene.mp4" "$THEME/backdrop/blackhole.mp4"
     fi
 
     install -dm755 "$THEME/backdrop/clouds"
@@ -97,9 +94,9 @@ stage() {
 publish() {
     sudo install -dm755 "$DEST"
     sudo rsync -a --delete "$THEME/" "$DEST/"
-    sudo install -Dm644 "$SDDM_SOURCE/sddm.conf.d/10-endfield.conf" \
-        /etc/sddm.conf.d/10-endfield.conf
-    echo "✓ installed to $DEST, selected in /etc/sddm.conf.d/10-endfield.conf"
+    sudo install -Dm644 "$ROOT/system/sddm/sddm.conf.d/10-croissant.conf" \
+        /etc/sddm.conf.d/10-croissant.conf
+    echo "✓ installed to $DEST, selected in /etc/sddm.conf.d/10-croissant.conf"
 }
 
 stage

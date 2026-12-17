@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scènes shader — aperçu</title>
+<style>
+  :root { --deep:#0B1118; --panel:#111A23; --line:#3A4A59; --t1:#E8EDF1; --t2:#AAB7C2; --t3:#8A99A6; --ac:#FFD400; --danger:#FF6B45; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--deep); color:var(--t1); font-family:"HarmonyOS Sans","Noto Sans",system-ui,sans-serif; overflow:hidden; }
+  canvas { position:fixed; inset:0; width:100%; height:100%; display:block; }
+  #clock { position:fixed; left:0; right:0; top:11vh; text-align:center; pointer-events:none; }
+  #clock b { display:block; font-weight:400; font-size:min(14vh,120px); letter-spacing:.03em; line-height:1; }
+  #clock span { display:block; margin-top:1.2vh; font-size:13px; letter-spacing:.14em; color:var(--t3); text-transform:uppercase; }
+  #field { position:fixed; left:50%; bottom:14vh; width:min(320px,70vw); margin-left:calc(min(320px,70vw) / -2); border-bottom:2px solid var(--ac); text-align:center; color:var(--t2); font-size:20px; height:32px; pointer-events:none; letter-spacing:.2em; }
+  #ui { position:fixed; left:12px; top:12px; display:flex; flex-wrap:wrap; gap:6px; align-items:center; max-width:calc(100% - 24px); }
+  button { background:var(--panel); color:var(--t1); border:1px solid var(--line); padding:6px 12px; font:inherit; font-size:13px; cursor:pointer; border-radius:0; }
+  button:hover { background:#1B2733; }
+  button.on { border-color:var(--ac); box-shadow:inset 4px 0 0 var(--ac); }
+  #hud { position:fixed; right:12px; top:12px; color:var(--t3); font-size:12px; font-family:ui-monospace,"NotoMono Nerd Font",monospace; text-align:right; line-height:1.6; }
+  #err { position:fixed; left:12px; bottom:12px; color:var(--danger); font-size:12px; font-family:ui-monospace,monospace; max-width:90%; white-space:pre-wrap; }
+  #wp { position:fixed; inset:0; background:#0B1118 url(wallpaper.png) center/cover no-repeat; opacity:0; pointer-events:none; }
+  .hide #ui, .hide #hud { display:none; }
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="clock"><b id="hm">21:47</b><span id="dt"></span></div>
+<div id="wp"></div>
+<div id="field"></div>
+<div id="ui"></div>
+<div id="hud"></div>
+<div id="err"></div>
+<script>
+const HEAD = `precision highp float;
+uniform vec2 R; uniform float T; uniform vec2 M; uniform float P; uniform float E; uniform float ZM;
+float hs(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+vec2(1,1)),f.x),f.y);}
+float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<5;i++){s+=a*ns(p);p=p*2.03+vec2(7.1,3.7);a*=.5;}return s;}
+vec3 BG=vec3(.043,.067,.094);vec3 AC=vec3(1.,.831,0.);vec3 SO=vec3(1.,.882,.302);vec3 LN=vec3(.227,.29,.349);
+vec3 stars(vec2 p){vec2 g=p*38.;vec2 id=floor(g);float s=hs(id);float k=step(.982,s)*smoothstep(.5,0.,length(fract(g)-.5))*(.55+.45*sin(T*2.+s*60.));return vec3(k)*.85;}
+`;
+
+const SC = {
+"Trou noir": `const float RIN=3.;const float ROUT=13.;
+vec4 moon(vec2 u,vec2 c,float rad,float mag){vec2 q=(u-c)/rad;float d=length(q);float m=smoothstep(1.,.985,d);float nz=sqrt(max(1.-d*d,0.));
+float l=clamp((q.x*.8-q.y*.3+nz*.5)*1.1+.05,0.,1.);float tx=.55+.45*fbm(q*5.+vec2(3.,0.));return vec4(vec3(l*tx*mag)*vec3(.78,.83,.9),m);}
+void main(){vec2 u0=(gl_FragCoord.xy-.5*R)/R.y;u0.x+=sin(T*90.)*E*.012;u0/=ZM;
+float rl=-.30;vec2 u=vec2(cos(rl)*u0.x-sin(rl)*u0.y,sin(rl)*u0.x+cos(rl)*u0.y);
+float el=.2+(M.y-.5)*.2;float az=(M.x-.5)*.3;float D=40.;
+vec3 ro=D*vec3(sin(az)*cos(el),sin(el),-cos(az)*cos(el));
+vec3 fw=-normalize(ro);vec3 rt=normalize(cross(vec3(0.,1.,0.),fw));vec3 upv=cross(fw,rt);
+vec3 rd=normalize(fw+(rt*u.x+upv*u.y)*.34);
+vec3 p=ro;vec3 v=rd;vec3 cr=cross(p,v);float h2=dot(cr,cr);
+vec3 acc=vec3(0.);float tr=1.;bool hor=false;
+for(int i=0;i<260;i++){
+float r=length(p);
+if(r<1.){hor=true;break;}
+if(r>55.&&dot(p,v)>0.)break;
+float dt=clamp(.04*r,.03,1.4);vec3 pn=p+v*dt;
+if(p.y*pn.y<0.){float f=p.y/(p.y-pn.y);vec3 hp=mix(p,pn,f);float rr=length(hp.xz);
+if(rr>RIN&&rr<ROUT){float phi=atan(hp.z,hp.x);float om=1.1*pow(max(rr/RIN,.1),-1.5);float a=phi-T*om;
+float n1=fbm(vec2(a*3.,rr*1.6));float n2=fbm(vec2(a*5.+n1*3.5,rr*9.+n1*2.));float fil=pow(1.-abs(2.*n2-1.),2.6);
+float n3=fbm(vec2(a*9.+n2*3.,rr*15.));
+float dens=smoothstep(RIN,RIN+.5,rr)*smoothstep(ROUT,ROUT*.5,rr)*(.18+.9*n1)*(.25+1.2*fil)*(.75+.5*n3);
+float emis=pow(RIN/rr,2.3);float beta=sqrt(.5/rr);vec3 vd=vec3(-hp.z,0.,hp.x)/rr*beta;
+float gd=sqrt(1.-beta*beta)/(1.-dot(vd,-v))*sqrt(clamp(1.-1./max(rr,1.01),0.,1.));
+float I=emis*dens*pow(clamp(gd,0.,3.),3.)*2.2;float alpha=clamp(dens*.85,0.,.95);
+acc+=vec3(I*.92,I*.96,I)*tr;tr*=1.-alpha;}}
+float r2=r*r;float r5=r2*r2*max(r,.5);v=normalize(v-1.5*h2*p/r5*dt);p=pn;}
+vec3 d=normalize(v);float dust=pow(fbm(vec2(d.x*2.4+d.z*1.9+5.,d.y*3.4+d.z*.7)),3.)*.1;
+vec3 sky=vec3(.55,.62,.7)*dust;
+vec4 m1=moon(u0*ZM,vec2(-.78,.33),.105,.85);sky=mix(sky,m1.rgb,m1.a);
+vec4 m2=moon(u0*ZM,vec2(-.57,.15),.02,.8);sky=mix(sky,m2.rgb,m2.a);
+vec3 col=acc;if(!hor)col+=sky*tr;
+float b=sqrt(h2);float ring=exp(-pow((b-2.6)*5.,2.))*.1+exp(-max(b-2.6,0.)*.9)*.012*step(2.6,b);
+if(!hor)col+=vec3(ring*.9,ring*.95,ring);
+col+=vec3(.9)*P*smoothstep(.04,0.,abs(length(u0)-(1.-P)*1.6))*.8;
+gl_FragColor=vec4(sqrt(clamp(col/6.,0.,1.)),1.);}`,
+
+"Terrain": `float th(vec2 q){float h=fbm(q*.28)*3.2-.9;h*=smoothstep(.0,3.5,abs(q.x));return h;}
+void main(){vec2 uv=(gl_FragCoord.xy-.5*R)/R.y;uv.x+=sin(T*90.)*E*.012;
+vec3 ro=vec3(sin(T*.15)*.8+(M.x-.5),1.9,T*.9);vec3 rd=normalize(vec3(uv.x,uv.y-.1+(M.y-.5)*.1,1.));
+float t=.0;float hit=0.;vec3 ps=ro;
+for(int i=0;i<70;i++){ps=ro+rd*t;float d=ps.y-th(ps.xz);if(d<.003*t){hit=1.;break;}t+=d*.55+.01;if(t>46.)break;}
+vec3 col=BG+AC*.1*exp(-abs(rd.y+.02)*11.)+SO*.05*exp(-abs(rd.y)*40.);
+if(hit>.5){vec2 g=abs(fract(ps.xz)-.5);float d=.5-max(g.x,g.y);float w=.02+.0045*t;float ln=1.-smoothstep(0.,w,d);
+float hh=th(ps.xz);float cf=fract(hh*2.5);float cl=1.-smoothstep(0.,.05+.006*t,min(cf,1.-cf));
+float fog=exp(-t*.075);vec3 sc=LN*ln*.9+AC*cl*.55+SO*smoothstep(.9,2.2,hh)*.15;
+float sw=smoothstep(.55,0.,abs(ps.z-ro.z-(1.-P)*34.))*P;sc+=AC*sw*1.5;
+col=mix(col,sc,fog*(ln+cl*.8+sw));col+=sc*fog*.25;}
+col=mix(col,col*vec3(1.,.45,.35),E);col*=1.-.4*smoothstep(.5,1.5,length(uv));
+gl_FragColor=vec4(col,1.);}`,
+
+"Planète": `void main(){vec2 uv=(gl_FragCoord.xy-.5*R)/R.y;uv.x+=sin(T*90.)*E*.012;vec2 p=uv*1.9+(M-.5)*.12;
+vec3 col=BG+stars(p*1.0+(M-.5)*.02);
+vec3 ro=vec3(0.,0.,-3.);vec3 rd=normalize(vec3(p,2.1));float b=dot(ro,rd);float c=dot(ro,ro)-1.;float dd=b*b-c;
+vec3 L=normalize(vec3(-.7,.35,-.6));
+float dist=length(ro-dot(ro,rd)*rd);
+if(dd>0.){float t=-b-sqrt(dd);vec3 n=normalize(ro+rd*t);float a=T*.08;vec3 m=vec3(n.x*cos(a)-n.z*sin(a),n.y,n.x*sin(a)+n.z*cos(a));
+float h=fbm(m.xy*2.2+m.z*1.7+vec2(3.1,1.4));float lines=abs(fract(h*13.)-.5);float li=1.-smoothstep(.0,.09,.5-lines);
+float dayl=clamp(dot(n,L)*1.6+.35,0.,1.);
+vec3 s=mix(vec3(.067,.102,.137),vec3(.1,.14,.18),dayl);
+s+=LN*1.2*li*(.35+.65*dayl);s+=AC*.5*smoothstep(.5,.08,abs(fract(h*13./5.)-.5)*2.)*li*dayl;
+float night=1.-smoothstep(-.1,.25,dot(n,L));float city=step(.62,h)*step(.86,hs(floor(m.xy*90.+m.z*70.)))*night;s+=SO*city*1.6;
+float rim=pow(1.-max(dot(n,-rd),0.),3.);s+=mix(AC,SO,.5)*rim*(.15+.7*dayl);
+col=s;}else{float gl=exp(-(dist-1.)*8.)*step(1.,dist);col+=mix(AC,SO,.5)*gl*.5;}
+float ob=abs(length(vec2(p.x,p.y*2.4))-1.35);float od=smoothstep(.006,0.,ob)*step(.5,fract(atan(p.y*2.4,p.x)*9.+T*.1));col+=LN*od*1.4;
+float ang=T*.35;vec2 sp=vec2(cos(ang)*1.35,sin(ang)*1.35/2.4);col+=SO*smoothstep(.02,0.,length(p-sp))*1.5;
+float ring=smoothstep(.05,0.,abs(length(p)-(1.-P)*2.4))*P;col+=AC*ring*.5;
+col=mix(col,col*vec3(1.,.45,.35),E);col*=1.-.3*smoothstep(.7,2.,length(uv*2.));
+gl_FragColor=vec4(col,1.);}`,
+
+"Topographie": `void main(){vec2 uv=(gl_FragCoord.xy-.5*R)/R.y;uv.x+=sin(T*90.)*E*.012;vec2 p=uv*3.+(M-.5)*.4;
+float h=fbm(p+vec2(T*.04,-T*.03))+.35*fbm(p*2.3-T*.05);
+float v=h*9.;float f=abs(fract(v)-.5);float l=1.-smoothstep(0.,.05,.5-f);
+float idx=abs(fract(v/5.)-.5);float il=1.-smoothstep(0.,.02,.5-idx);
+vec3 col=BG+LN*l*.8+AC*il*.9;
+float wave=smoothstep(.03,0.,abs(length(uv)-(1.-P)*1.4))*P;col+=AC*wave*.9;
+float sweep=smoothstep(.05,0.,abs(uv.y-(fract(T*.08)*1.4-.7)));col+=AC*sweep*.12*l;
+col=mix(col,col*vec3(1.,.45,.35),E);col*=1.-.5*smoothstep(.4,1.3,length(uv));
+gl_FragColor=vec4(col,1.);}`
+};
+
+const HDR = { "Trou noir": true };
+const POST = `precision highp float;uniform sampler2D tx;uniform vec2 R;uniform float T;uniform float E;uniform float F;
+vec3 dec(vec2 uv){vec3 c=texture2D(tx,uv).rgb;return c*c*6.;}
+float hs2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+void main(){vec2 uv=gl_FragCoord.xy/R;vec3 c=dec(uv);float k=R.y/540.;vec3 b=vec3(0.);
+for(int i=0;i<8;i++){float a=float(i)*.7853982;vec2 dv=vec2(cos(a),sin(a))/R;
+b+=dec(uv+dv*5.*k)*.085+dec(uv+dv*14.*k)*.055+dec(uv+dv*34.*k)*.035+dec(uv+dv*70.*k)*.02;}
+c+=b;c=1.-exp(-c*1.5);c=pow(c,vec3(.92));
+vec2 q=(gl_FragCoord.xy-.5*R)/R.y;c*=1.-.45*smoothstep(.55,1.35,length(q));
+c=mix(c,c*vec3(1.,.45,.35),E);c+=vec3(F);c+=(hs2(gl_FragCoord.xy+T)-.5)*.014;
+gl_FragColor=vec4(c,1.);}`;
+
+const cv = document.getElementById('cv');
+const gl = cv.getContext('webgl', { antialias:false });
+const ui = document.getElementById('ui'), hud = document.getElementById('hud'), errEl = document.getElementById('err');
+const field = document.getElementById('field'), wp = document.getElementById('wp'), clockEl = document.getElementById('clock');
+let prog = null, post = null, loc = {}, ploc = {}, cur = null, pulse = 0, shake = 0, mx = .5, my = .5, scale = 1, dots = 0;
+let unlockT = -1, fbo = null, ftex = null, fw = 0, fh = 0;
+let frames = 0, fpsT = performance.now(), fps = 0;
+const names = Object.keys(SC);
+
+function mkProg(vsrc, fsrc, label) {
+  const vs = gl.createShader(gl.VERTEX_SHADER); gl.shaderSource(vs, vsrc); gl.compileShader(vs);
+  const fs = gl.createShader(gl.FRAGMENT_SHADER); gl.shaderSource(fs, fsrc); gl.compileShader(fs);
+  if (!gl.getShaderParameter(fs, gl.COMPILE_STATUS)) { errEl.textContent = "Erreur shader « " + label + " » :\n" + gl.getShaderInfoLog(fs); return null; }
+  const p = gl.createProgram(); gl.attachShader(p, vs); gl.attachShader(p, fs); gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { errEl.textContent = "Erreur de liaison (" + label + ") : " + gl.getProgramInfoLog(p); return null; }
+  return p;
+}
+const VS = 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
+
+function compile(name) {
+  if (!gl) { errEl.textContent = "WebGL indisponible dans ce navigateur."; return; }
+  const p = mkProg(VS, HEAD + SC[name], name); if (!p) return;
+  errEl.textContent = ""; prog = p; gl.useProgram(p);
+  const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,1,-1,-1,1,1,1]), gl.STATIC_DRAW);
+  const a = gl.getAttribLocation(p, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
+  ['R','T','M','P','E','ZM'].forEach(k => loc[k] = gl.getUniformLocation(p, k));
+  if (!post) { post = mkProg(VS, POST, 'post'); if (post) ['tx','R','T','E','F'].forEach(k => ploc[k] = gl.getUniformLocation(post, k)); }
+  cur = name; location.hash = names.indexOf(name) + 1;
+  [...ui.querySelectorAll('button.scene')].forEach(b => b.classList.toggle('on', b.dataset.n === name));
+}
+
+function btn(label, fn, cls) { const b = document.createElement('button'); b.textContent = label; if (cls) b.className = cls; b.onclick = fn; ui.appendChild(b); return b; }
+names.forEach((n, i) => { const b = btn((i + 1) + "  " + n, () => compile(n), 'scene'); b.dataset.n = n; });
+btn("Frappe  (une touche)", () => { pulse = 1; dots = Math.min(12, dots + 1); });
+btn("Mauvais mot de passe  (Entrée)", () => { shake = 1; dots = 0; });
+btn("Déverrouiller  (U)", () => { if (unlockT < 0) unlockT = performance.now(); });
+btn("Qualité 100 %", function () { scale = scale === 1 ? .5 : 1; this.textContent = "Qualité " + (scale * 100) + " %"; resize(); });
+btn("Masquer l'interface  (H)", () => document.body.classList.add('hide'));
+
+function resize() {
+  cv.width = Math.max(2, Math.floor(innerWidth * scale));
+  cv.height = Math.max(2, Math.floor(innerHeight * scale));
+}
+addEventListener('resize', resize); resize();
+addEventListener('mousemove', e => { mx = e.clientX / innerWidth; my = 1 - e.clientY / innerHeight; });
+addEventListener('keydown', e => {
+  if (e.key === 'h' || e.key === 'H') { document.body.classList.toggle('hide'); return; }
+  if (e.key === 'u' || e.key === 'U') { if (unlockT < 0) unlockT = performance.now(); return; }
+  if (e.key >= '1' && e.key <= String(names.length)) { compile(names[+e.key - 1]); return; }
+  if (e.key === 'Enter') { shake = 1; dots = 0; return; }
+  if (e.key.length === 1 || e.key === 'Backspace') { pulse = 1; dots = e.key === 'Backspace' ? Math.max(0, dots - 1) : Math.min(12, dots + 1); }
+});
+
+function ensureFbo() {
+  if (fbo && fw === cv.width && fh === cv.height) return;
+  fw = cv.width; fh = cv.height;
+  if (ftex) gl.deleteTexture(ftex);
+  ftex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, ftex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, fw, fh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  if (!fbo) fbo = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, ftex, 0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
+const ease = x => x * x * (3 - 2 * x);
+const t0 = performance.now();
+function frame() {
+  const now = performance.now(), t = (now - t0) / 1000;
+  let U = 0;
+  if (unlockT >= 0) { U = (now - unlockT) / 1500; if (U > 2.2) { unlockT = -1; U = 0; } }
+  const Uc = Math.min(1, U);
+  const zoom = 1 + 2.2 * Math.pow(Uc, 3), flash = Math.pow(Math.sin(Math.PI * Math.min(1, Math.max(0, (Uc - .35) / .5))), 2) * .55;
+  if (prog) {
+    const hdr = HDR[cur] && post;
+    gl.useProgram(prog);
+    if (hdr) { ensureFbo(); gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); } else gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, cv.width, cv.height);
+    gl.uniform2f(loc.R, cv.width, cv.height); gl.uniform1f(loc.T, t);
+    gl.uniform2f(loc.M, mx, my); gl.uniform1f(loc.P, pulse); gl.uniform1f(loc.E, shake); gl.uniform1f(loc.ZM, zoom);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    if (hdr) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.useProgram(post);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, ftex); gl.uniform1i(ploc.tx, 0);
+      gl.uniform2f(ploc.R, cv.width, cv.height); gl.uniform1f(ploc.T, t); gl.uniform1f(ploc.E, shake); gl.uniform1f(ploc.F, flash);
+      const a = gl.getAttribLocation(post, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.useProgram(prog);
+      const a2 = gl.getAttribLocation(prog, 'a'); gl.vertexAttribPointer(a2, 2, gl.FLOAT, false, 0, 0);
+    }
+  }
+  wp.style.opacity = ease(Math.min(1, Math.max(0, (U - .55) / .45)));
+  wp.style.transform = "scale(" + (1.06 - .06 * ease(Math.min(1, Math.max(0, (U - .55) / .6)))) + ")";
+  const fade = 1 - Math.min(1, U / .3);
+  clockEl.style.opacity = fade; field.style.opacity = fade;
+  pulse = Math.max(0, pulse - .012); shake = Math.max(0, shake - .03);
+  field.style.borderBottomColor = shake > .05 ? '#FF6B45' : '#FFD400';
+  field.textContent = '•'.repeat(dots);
+  frames++;
+  if (now - fpsT > 500) { fps = Math.round(frames * 1000 / (now - fpsT)); frames = 0; fpsT = now; hud.textContent = (cur || '') + "\n" + cv.width + "×" + cv.height + "  " + fps + " fps"; }
+  const d = new Date();
+  document.getElementById('hm').textContent = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  document.getElementById('dt').textContent = d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+  requestAnimationFrame(frame);
+}
+const start = Math.max(0, Math.min(names.length - 1, (parseInt(location.hash.slice(1)) || 1) - 1));
+compile(names[start]); frame();
+</script>
+</body>
+</html>

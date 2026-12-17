@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Expose display and i3 state over the private Mint preview port."""
+
+import json
+from pathlib import Path
+import re
+import subprocess
+import time
+
+
+PORT = Path("/dev/virtio-ports/dev.endfield.preview")
+MODES = {
+    "laptop": ["--output", "Virtual-1", "--mode", "1280x800", "--pos", "0x0",
+               "--primary", "--output", "Virtual-2", "--off"],
+    "extended": ["--output", "Virtual-1", "--mode", "1280x800", "--pos", "0x0",
+                 "--output", "Virtual-2", "--mode", "1440x900", "--right-of", "Virtual-1", "--primary"],
+    "external": ["--output", "Virtual-1", "--off", "--output", "Virtual-2", "--mode", "1440x900",
+                 "--pos", "0x0", "--primary"],
+}
+PANEL = re.compile(r'^\s*(0x\w+) "xfce4-panel": .*? (\d{3,})x(\d{2})\S+\s+\+(\d+)\+(\d+)', re.M)
+
+
+def run(*arguments):
+    return subprocess.check_output(arguments, text=True, stderr=subprocess.STDOUT, timeout=10)
+
+
+def i3(kind):
+    return json.loads(run("i3-msg", "-t", f"get_{kind}"))
+
+
+def screen(mode):
+    connector, = Path("/sys/class/drm").glob("card*-Virtual-2/status")
+    # Write only the QEMU connector's force state. RandR handles mode geometry.
+    value = "off" if mode == "laptop" else "detect"
+    subprocess.run(["sudo", "-n", "tee", str(connector)], input=value + "\n",
+                   capture_output=True, text=True, check=True, timeout=5)
+    for attempt in range(32):
+        try:
+            run("xrandr", "--query")
+            run("xrandr", *MODES[mode])
+            return run("xrandr", "--listmonitors")
+        except subprocess.CalledProcessError:
+            if attempt == 31:
+                raise
+            time.sleep(.25)
+
+
+def window_info(window, *options):
+    try:
+        return run("xwininfo", "-id", window, *options)
+    except subprocess.CalledProcessError:
+        # A panel can be remapped between listing the root tree and reading its XID.
+        return ""
+
+
+def desktop_windows():
+    tree = run("xwininfo", "-root", "-tree")
+    rows = []
+    for window, width, height, x, y in PANEL.findall(tree):
+        info = window_info(window, "-shape")
+        if "IsViewable" in info:
+            shape = re.search(r"Window shape extents:\s+(\S+)", info)
+            rows.append({"width": int(width), "height": int(height), "x": int(x), "y": int(y),
+                         "clip": shape[1] if shape else None})
+    menu = next(iter(re.findall(r'^\s*(0x\w+) "rofi[^"]*":.*? (\d{3,})x(\d{2,})\S+\s+\+(\d+)\+(\d+)',
+                               tree, re.M | re.IGNORECASE)), None)
+    if menu and "IsViewable" in window_info(menu[0]):
+        launcher = dict(zip(("width", "height", "x", "y"), map(int, menu[1:])))
+    else:
+        launcher = None
+    return rows, launcher
+
+
+def handle(request):
+    action = request["action"]
+    if action == "screen":
+        return screen(request["mode"])
+    if action == "shutdown":
+        run("sudo", "-n", "systemctl", "poweroff", "--no-block")
+        return None
+    if action == "close-check-tiles":
+        for identifier in request["ids"]:
+            if type(identifier) is not int or identifier <= 0:
+                raise ValueError("Invalid i3 container ID")
+            run("i3-msg", "-q", f'[con_id={identifier} workspace="^5$" class="^Alacritty$"] kill')
+        return None
+    if action == "state":
+        panels, launcher = desktop_windows()
+        return {"workspaces": i3("workspaces"), "outputs": i3("outputs"),
+                "tree": i3("tree"), "panels": panels, "launcher": launcher}
+    raise ValueError(f"Unknown action {action!r}")
+
+
+def main():
+    if not PORT.exists():
+        return
+    run("sudo", "-n", "chmod", "0666", str(PORT))
+    # The preview drives RandR directly. Keep the dialog available in Xfce settings.
+    run("xfconf-query", "-c", "displays", "-p", "/Notify", "-n", "-t", "int", "-s", "0")
+    for _ in range(60):
+        try:
+            i3("workspaces")
+            screen("extended")
+            break
+        except subprocess.CalledProcessError:
+            time.sleep(.5)
+    with PORT.open("r+b", buffering=0) as port:
+        while True:
+            line = port.readline()
+            if not line:
+                time.sleep(.1)
+                continue
+            try:
+                reply = {"result": handle(json.loads(line))}
+            except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+                reply = {"error": getattr(error, "output", None) or str(error)}
+            port.write(json.dumps(reply).encode() + b"\n")
+
+
+if __name__ == "__main__":
+    main()

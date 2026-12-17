@@ -1,7 +1,7 @@
-# Ghostty for this desktop. The palette lives in themes/endfield; everything
+# Ghostty for this desktop. The palette lives in themes/croissant; everything
 # here is the material and the spacing around it.
 
-theme = endfield
+theme = croissant
 
 font-family = "NotoMono Nerd Font"
 font-size = 12
@@ -47,6 +47,8 @@ resize-overlay = never
 # A split that is not focused is still being read. The default dims it by a
 # third, which is a lot for text.
 unfocused-split-opacity = 0.92
+# The divider is a rule, not a seam: the line colour, same as tmux's borders.
+split-divider-color = #3A4A59
 
 shell-integration-features = ssh-terminfo, no-cursor
 

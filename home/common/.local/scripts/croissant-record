@@ -1,0 +1,324 @@
+#!/usr/bin/env bash
+# croissant-record: one screen recording at a time, X11 (ffmpeg) and Wayland (wf-recorder).
+set -euo pipefail
+
+NAME=croissant-record
+ACCENT_RGBA=1,0.831,0,1
+ACCENT_HEX=FFD400
+
+usage() {
+    cat <<'EOF'
+Usage: croissant-record [COMMAND] [OPTIONS]
+
+Record the screen to ~/Videos/Recordings/YYYY-MM-DD_HH-MM-SS.mp4 (h264).
+Only one recording runs at a time.
+
+Commands:
+  toggle    stop if recording, otherwise start (default)
+  start     begin recording the focused monitor
+  stop      finish the recording and write the file
+  status    print "recording" or "idle"; --json adds file, since and elapsed
+
+Options:
+  --region    start: drag a rectangle instead of the whole monitor
+  --audio     start: also capture the default audio input
+  --dry-run   print what would run, change nothing
+  -h, --help  show this help
+
+State lives in $XDG_STATE_HOME/croissant/ (record.pid, record.state, record.log).
+Tools: X11 ffmpeg, slop. Wayland wf-recorder, slurp.
+Honours $XDG_VIDEOS_DIR. CROISSANT_SESSION=x11|wayland forces a session.
+EOF
+}
+
+DRY=0
+REGION_MODE=0
+AUDIO=0
+JSON=0
+CMD=toggle
+
+while [ $# -gt 0 ]; do
+    case $1 in
+        toggle|start|stop|status) CMD=$1 ;;
+        --region) REGION_MODE=1 ;;
+        --audio) AUDIO=1 ;;
+        --json) JSON=1 ;;
+        --dry-run) DRY=1 ;;
+        -h|--help) usage; exit 0 ;;
+        *) echo "croissant-record: unknown argument '$1'" >&2; usage >&2; exit 2 ;;
+    esac
+    shift
+done
+
+STATE_DIR=${XDG_STATE_HOME:-$HOME/.local/state}/croissant
+PID_FILE=$STATE_DIR/record.pid
+STATE_FILE=$STATE_DIR/record.state
+LOG_FILE=$STATE_DIR/record.log
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+notify() { # notify TITLE BODY [ICON]
+    if [ "$DRY" = 1 ]; then
+        printf 'notify: %s | %s\n' "$1" "$2"
+        return 0
+    fi
+    have notify-send || return 0
+    local icon=()
+    [ -z "${3:-}" ] || icon=(-i "$3")
+    notify-send -a System -u low -h "string:x-canonical-private-synchronous:$NAME" \
+        "${icon[@]}" "$1" "$2" || true
+}
+
+fail() {
+    echo "croissant-record: $1" >&2
+    notify "Recording failed" "$1"
+    exit 1
+}
+
+need() { have "$1" || fail "$1 missing (install $2)"; }
+
+session() {
+    case ${CROISSANT_SESSION:-} in
+        x11|wayland) echo "$CROISSANT_SESSION"; return ;;
+    esac
+    if [ -n "${WAYLAND_DISPLAY:-}" ]; then echo wayland; else echo x11; fi
+}
+
+videos_dir() {
+    local dir=${XDG_VIDEOS_DIR:-}
+    local conf=${XDG_CONFIG_HOME:-$HOME/.config}/user-dirs.dirs
+    if [ -z "$dir" ] && [ -r "$conf" ]; then
+        dir=$(sed -n 's/^XDG_VIDEOS_DIR="\(.*\)"$/\1/p' "$conf" | head -n1)
+        dir=${dir//\$HOME/$HOME}
+    fi
+    printf '%s\n' "${dir:-$HOME/Videos}"
+}
+
+# --- state ------------------------------------------------------------------
+# record.state holds KEY=VALUE lines: pid, file, since (epoch), session.
+state_get() { # state_get KEY
+    [ -r "$STATE_FILE" ] || return 1
+    sed -n "s/^$1=//p" "$STATE_FILE" | head -n1
+}
+
+is_recorder() { # is_recorder PID: alive and really one of our recorders
+    local pid=$1 comm
+    case $pid in ''|*[!0-9]*) return 1 ;; esac
+    kill -0 "$pid" 2>/dev/null || return 1
+    comm=$(cat "/proc/$pid/comm" 2>/dev/null) || return 1
+    case $comm in ffmpeg|wf-recorder) return 0 ;; *) return 1 ;; esac
+}
+
+clear_state() { rm -f -- "$PID_FILE" "$STATE_FILE"; }
+
+# Prints "recording" or "idle"; removes state left behind by a dead recorder.
+current_state() {
+    local pid
+    pid=$(cat "$PID_FILE" 2>/dev/null || true)
+    if is_recorder "$pid"; then
+        echo recording
+    else
+        [ ! -e "$PID_FILE" ] && [ ! -e "$STATE_FILE" ] || clear_state
+        echo idle
+    fi
+}
+
+print_status() {
+    local state file since now
+    state=$(current_state)
+    if [ "$JSON" != 1 ]; then
+        echo "$state"
+        return 0
+    fi
+    if [ "$state" = recording ]; then
+        file=$(state_get file || true)
+        since=$(state_get since || echo 0)
+        now=$(date +%s)
+        # Printf %s would not escape quotes in a path; keep the JSON valid.
+        file=${file//\\/\\\\}
+        file=${file//\"/\\\"}
+        printf '{"state":"recording","file":"%s","since":%s,"elapsed":%s}\n' \
+            "$file" "$since" "$((now - since))"
+    else
+        echo '{"state":"idle"}'
+    fi
+}
+
+# --- geometry ---------------------------------------------------------------
+# Prints "x y w h" of the focused output (X11) or its name (Wayland).
+focused_output() {
+    python3 - "$1" <<'PY'
+import json, subprocess, sys
+
+def ask(*cmd):
+    out = subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
+    return json.loads(out or "null")
+
+try:
+    if sys.argv[1] == "i3":
+        name = next(w["output"] for w in ask("i3-msg", "-t", "get_workspaces") if w["focused"])
+        r = next(o["rect"] for o in ask("i3-msg", "-t", "get_outputs") if o["name"] == name)
+        print("{} {} {} {}".format(r["x"], r["y"], r["width"], r["height"]))
+    else:
+        print(next(m["name"] for m in ask("hyprctl", "-j", "monitors") if m["focused"]))
+except (StopIteration, KeyError, TypeError, ValueError, subprocess.CalledProcessError, OSError):
+    sys.exit(1)
+PY
+}
+
+root_geometry() { # "0 0 W H" from xwininfo -root
+    xwininfo -root 2>/dev/null | awk '
+        /Width:/ { w = $2 } /Height:/ { h = $2 } END { if (w && h) print "0 0 " w " " h }'
+}
+
+even() { echo $(($1 / 2 * 2)); }
+
+# --- start ------------------------------------------------------------------
+build_command() { # fills CMD_ARGS for the session
+    local session=$1 file=$2 x y w h
+    CMD_ARGS=()
+    if [ "$session" = wayland ]; then
+        CMD_ARGS=(wf-recorder -f "$file" -c libx264 -x yuv420p -p crf=23 -p preset=veryfast)
+        if [ -n "$AREA" ]; then CMD_ARGS+=(-g "$AREA")
+        elif [ -n "$OUTPUT" ]; then CMD_ARGS+=(-o "$OUTPUT"); fi
+        [ "$AUDIO" != 1 ] || CMD_ARGS+=(--audio)
+    else
+        read -r x y w h <<<"$AREA"
+        w=$(even "$w"); h=$(even "$h")   # yuv420p needs even dimensions
+        CMD_ARGS=(ffmpeg -nostdin -loglevel error -y -f x11grab -framerate 30
+            -draw_mouse 1 -video_size "${w}x$h" -i "${DISPLAY:-:0}+$x,$y")
+        [ "$AUDIO" != 1 ] || CMD_ARGS+=(-f pulse -i default)
+        CMD_ARGS+=(-c:v libx264 -preset veryfast -crf 23 -pix_fmt yuv420p)
+        [ "$AUDIO" != 1 ] || CMD_ARGS+=(-c:a aac -b:a 160k)
+        CMD_ARGS+=(-movflags +faststart "$file")
+    fi
+}
+
+do_start() {
+    local session file dir pid i
+    if [ "$(current_state)" = recording ]; then
+        notify "Recording" "Already recording"
+        return 0
+    fi
+    session=$(session)
+
+    if [ "$session" = wayland ]; then
+        need wf-recorder wf-recorder
+    else
+        need ffmpeg ffmpeg
+    fi
+
+    AREA=
+    OUTPUT=
+    if [ "$REGION_MODE" = 1 ]; then
+        if [ "$DRY" = 1 ]; then
+            AREA='<selection>'
+        elif [ "$session" = wayland ]; then
+            need slurp slurp
+            AREA=$(slurp -b '#0B111899' -c "#${ACCENT_HEX}ff" -s "#${ACCENT_HEX}22" -w 2 2>/dev/null) || AREA=
+        else
+            need slop slop
+            AREA=$(slop -b 2 -c "$ACCENT_RGBA" -f '%x %y %w %h' 2>/dev/null) || AREA=
+        fi
+        [ -n "$AREA" ] || return 0   # cancelled
+    elif [ "$session" = wayland ]; then
+        if have hyprctl && have python3; then OUTPUT=$(focused_output hypr) || OUTPUT=; fi
+    else
+        if have i3-msg && have python3; then AREA=$(focused_output i3) || AREA=; fi
+        if [ -z "$AREA" ] && have xwininfo; then AREA=$(root_geometry); fi
+        [ -n "$AREA" ] || fail "Cannot read the screen size"
+    fi
+
+    dir=$(videos_dir)/Recordings
+    file=$dir/$(date +%Y-%m-%d_%H-%M-%S).mp4
+    build_command "$session" "$file"
+
+    if [ "$DRY" = 1 ]; then
+        echo "file=$file"
+        printf '+'; printf ' %q' "${CMD_ARGS[@]}"; printf '\n'
+        notify "Recording" "Started"
+        return 0
+    fi
+
+    mkdir -p -- "$dir" "$STATE_DIR"
+    : > "$LOG_FILE"
+    rm -f -- "$PID_FILE"
+    # setsid detaches the recorder from our terminal and process group. The
+    # wrapper records its own pid, then becomes the recorder, so the pid file
+    # always names the process that must receive SIGINT.
+    setsid -f sh -c 'echo $$ > "$1"; shift; exec "$@" 2>>"$0"' "$LOG_FILE" "$PID_FILE" "${CMD_ARGS[@]}" \
+        </dev/null >/dev/null 2>&1 || fail "Cannot start the recorder"
+
+    pid=
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        pid=$(cat "$PID_FILE" 2>/dev/null || true)
+        [ -z "$pid" ] || break
+        sleep 0.1
+    done
+    sleep 0.5
+    if ! is_recorder "$pid"; then
+        rm -f -- "$PID_FILE" "$file"
+        fail "Recorder exited (see record.log)"
+    fi
+
+    {
+        echo "pid=$pid"
+        echo "file=$file"
+        echo "since=$(date +%s)"
+        echo "session=$session"
+    } > "$STATE_FILE"
+    notify "Recording" "Started"
+}
+
+# --- stop -------------------------------------------------------------------
+do_stop() {
+    local pid file i
+    pid=$(cat "$PID_FILE" 2>/dev/null || true)
+    if ! is_recorder "$pid"; then
+        clear_state
+        notify "Recording" "Nothing to stop"
+        return 0
+    fi
+    file=$(state_get file || true)
+
+    # SIGINT makes both ffmpeg and wf-recorder write the container trailer.
+    kill -INT "$pid" 2>/dev/null || true
+    for i in $(seq 1 150); do          # up to 15 s to finish writing
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 0.1
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+        kill -TERM "$pid" 2>/dev/null || true
+        sleep 2
+        kill -KILL "$pid" 2>/dev/null || true
+        clear_state
+        fail "Recorder hung; file may be unplayable"
+    fi
+    clear_state
+
+    if [ -n "$file" ] && [ -s "$file" ]; then
+        notify "Recording saved" "$(basename -- "$file")" video-x-generic
+    else
+        notify "Recording failed" "No file written"
+        exit 1
+    fi
+}
+
+case $CMD in
+    status) print_status ;;
+    start) do_start ;;
+    stop)
+        if [ "$DRY" = 1 ]; then
+            echo "+ stop (state: $(current_state))"
+        else
+            do_stop
+        fi
+        ;;
+    toggle)
+        if [ "$(current_state)" = recording ]; then
+            if [ "$DRY" = 1 ]; then echo "+ stop (state: recording)"; else do_stop; fi
+        else
+            do_start
+        fi
+        ;;
+esac

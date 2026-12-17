@@ -8,22 +8,22 @@ set $ws5 5
 
 set $desktop ~/.local/scripts/i3-desktop
 
-font pango:JetBrainsMono Nerd Font 10
+font pango:HarmonyOS Sans 10
 
-# Match the Hyprland profile as closely as i3 allows: square 2px borders,
-# 2px between tiled clients, 4px at workspace edges, and the Endfield focus
-# palette. Hyprland also uses no rounding, shadow, or blur.
+# i3 includes the inner gap at the screen edge. Use a total of 4px there.
 default_border pixel 2
 default_floating_border pixel 2
 for_window [window_type="normal"] border pixel 2
-for_window [title="^endfield-"] floating enable, border none
+for_window [title="^croissant-"] floating enable, border none
+for_window [class="^(croissant-welcome|dev\.croissant\.welcome)$"] floating enable, border pixel 2
 exec_always --no-startup-id i3-msg '[window_type="normal"] border pixel 2'
-gaps inner 2
-gaps outer 4
+gaps inner 4
+gaps outer 0
 
-client.focused          #FFD400 #0B1118 #E8EDF1 #FFD400 #FFD400
-client.focused_inactive #3A4A59 #0B1118 #AAB7C2 #3A4A59 #3A4A59
-client.unfocused        #3A4A59 #0B1118 #8A99A6 #3A4A59 #3A4A59
+# X11 uses opaque borders. These colors match Hyprland over the dark wallpaper.
+client.focused          #CCA900 #1B2733 #FFE14D #CCA900 #CCA900
+client.focused_inactive #202830 #111A23 #AAB7C2 #202830 #202830
+client.unfocused        #202830 #0B1118 #8A99A6 #202830 #202830
 client.urgent           #FF6B45   #0B1118 #E8EDF1 #FF6B45   #FF6B45
 client.background       #0B1118
 
@@ -36,24 +36,43 @@ workspace_auto_back_and_forth no
 # Keep the native Xfce tray while i3 manages workspaces and windows.
 # xfdesktop's desktop window would otherwise float above tiled clients.
 # Xfce assigns bare Super to its menu by default, preventing i3 shortcuts.
-exec --no-startup-id xfconf-query -c xfce4-keyboard-shortcuts -p /commands/custom/Super_L -r
+# xfsettingsd grabs its own shortcuts before i3 can: Super+E would open Thunar
+# and Print the Xfce screenshooter instead of the binds below. Only the keys i3
+# uses are released; the rest of Xfce's shortcuts stay.
+exec --no-startup-id sh -c 'for key in Super_L "<Super>e" "<Super>r" "<Super>r/startup-notify" Print "<Shift>Print"; do xfconf-query -c xfce4-keyboard-shortcuts -p "/commands/custom/$key" -r 2>/dev/null; done; true'
 exec_always --no-startup-id xfdesktop --quit
-exec_always --no-startup-id ~/.local/scripts/i3-wallpaper
+exec_always --no-startup-id ~/.local/scripts/i3-compositor
+exec --no-startup-id ~/.local/scripts/i3-notifyd
+exec --no-startup-id ~/.local/scripts/croissant-wallpaper apply
+exec --no-startup-id ~/.local/scripts/croissant-nightlight apply
+exec --no-startup-id ~/.local/scripts/croissant-bookmarks
+exec --no-startup-id sh -c 'sleep 4; exec "$HOME/.local/scripts/croissant-welcome"'
 exec_always --no-startup-id xsetroot -cursor_name left_ptr
 exec_always --no-startup-id $desktop watch
 exec_always --no-startup-id ~/.local/scripts/i3-workspace-panel-watchdog
 
-exec --no-startup-id sh -c 'export I3SOCK="$(i3 --get-socketpath)"; exec "$HOME/.nix-profile/bin/qs" -c endfield'
+exec --no-startup-id sh -c 'export I3SOCK="$(i3 --get-socketpath)"; exec "$HOME/.nix-profile/bin/qs" -c croissant'
 
-bindsym $mod+Return exec alacritty
+## Apps
+#: Terminal
+bindsym $mod+Return exec --no-startup-id sh -c 'command -v ghostty >/dev/null && exec ghostty || exec alacritty --config-file "$HOME/.config/alacritty/croissant.toml"'
+#: Files
 bindsym $mod+e exec nautilus
-bindsym $mod+f exec rofi -show drun
-bindsym $mod+F1 exec ~/.nix-profile/bin/qs -c endfield ipc call shortcuts toggle
+#: Launch an app
+bindsym $mod+f exec --no-startup-id $desktop launcher
+#: Browser
 bindsym $mod+b exec brave-browser
+#: Editor
 bindsym $mod+n exec code
-bindsym $mod+Shift+l exec --no-startup-id ~/.local/scripts/i3-lock
-bindsym Ctrl+Mod1+Delete exec xfce4-session-logout
+#: System menu
+bindsym $mod+Mod1+space exec --no-startup-id ~/.local/scripts/croissant-menu
+#: Keybindings
+bindsym $mod+Shift+k exec --no-startup-id ~/.local/scripts/croissant-keys
+#: Shortcut overlay
+bindsym $mod+F1 exec ~/.nix-profile/bin/qs -c croissant ipc call shortcuts toggle
 
+## Windows
+#: Focus window
 bindsym $mod+h focus left
 bindsym $mod+j focus down
 bindsym $mod+k focus up
@@ -62,13 +81,28 @@ bindsym $mod+Left focus left
 bindsym $mod+Down focus down
 bindsym $mod+Up focus up
 bindsym $mod+Right focus right
+#: Toggle floating
 bindsym $mod+v floating toggle
+#: Tabbed or split layout
+bindsym $mod+g layout toggle tabbed split
+#: Flip split direction
+bindsym $mod+space layout toggle split
+#: Reload i3
+bindsym $mod+r reload
+
+# Send the window to the screen on that side and follow it.
+#: Move window to the next screen
+bindsym $mod+Shift+Left move container to output left; focus output left
+bindsym $mod+Shift+Right move container to output right; focus output right
+#: Fullscreen
 bindsym $mod+Shift+f fullscreen toggle
+#: Close window
 bindsym $mod+F4 kill
 
 # Hyprland uses Super + mouse drag for window manipulation. i3 mirrors that
 # for moving tiled/floating windows and resizing floating windows; tiled
 # containers are resized directly with these bindings (or by dragging a border).
+#: Resize window
 bindsym $mod+Ctrl+h resize shrink width 10 px or 5 ppt
 bindsym $mod+Ctrl+j resize grow height 10 px or 5 ppt
 bindsym $mod+Ctrl+k resize shrink height 10 px or 5 ppt
@@ -78,12 +112,15 @@ bindsym $mod+Ctrl+Down resize grow height 10 px or 5 ppt
 bindsym $mod+Ctrl+Up resize shrink height 10 px or 5 ppt
 bindsym $mod+Ctrl+Right resize grow width 10 px or 5 ppt
 
+## Workspaces
+#: Go to workspace
 bindsym $mod+0 exec --no-startup-id $desktop select $ws0
 bindsym $mod+1 exec --no-startup-id $desktop select $ws1
 bindsym $mod+2 exec --no-startup-id $desktop select $ws2
 bindsym $mod+3 exec --no-startup-id $desktop select $ws3
 bindsym $mod+4 exec --no-startup-id $desktop select $ws4
 bindsym $mod+5 exec --no-startup-id $desktop select $ws5
+#: Move window to workspace
 bindsym $mod+Shift+0 exec --no-startup-id $desktop move $ws0
 bindsym $mod+Shift+1 exec --no-startup-id $desktop move $ws1
 bindsym $mod+Shift+2 exec --no-startup-id $desktop move $ws2
@@ -91,27 +128,74 @@ bindsym $mod+Shift+3 exec --no-startup-id $desktop move $ws3
 bindsym $mod+Shift+4 exec --no-startup-id $desktop move $ws4
 bindsym $mod+Shift+5 exec --no-startup-id $desktop move $ws5
 
-bindsym $mod+Tab exec ~/.nix-profile/bin/qs -c endfield ipc call overview next
-bindsym $mod+Shift+Tab exec ~/.nix-profile/bin/qs -c endfield ipc call overview previous
-bindsym $mod+d exec ~/.nix-profile/bin/qs -c endfield ipc call sidebar toggle
-bindsym $mod+Ctrl+c exec ~/.nix-profile/bin/qs -c endfield ipc call sidebar page clipboard
-bindsym $mod+Ctrl+a exec ~/.nix-profile/bin/qs -c endfield ipc call sidebar page output
-bindsym $mod+Ctrl+m exec ~/.nix-profile/bin/qs -c endfield ipc call sidebar page input
-bindsym $mod+Ctrl+w exec ~/.nix-profile/bin/qs -c endfield ipc call sidebar page network
-bindsym $mod+Ctrl+b exec ~/.nix-profile/bin/qs -c endfield ipc call sidebar page bluetooth
-bindsym $mod+Ctrl+d exec ~/.nix-profile/bin/qs -c endfield ipc call sidebar page calendar
-bindsym $mod+Ctrl+p exec ~/.nix-profile/bin/qs -c endfield ipc call sidebar page power
+#: Workspace overview
+bindsym $mod+Tab exec ~/.nix-profile/bin/qs -c croissant ipc call overview next
+#: Workspace overview, backwards
+bindsym $mod+Shift+Tab exec ~/.nix-profile/bin/qs -c croissant ipc call overview previous
 
-bindsym Print exec xfce4-screenshooter -f
-bindsym $mod+Shift+s exec xfce4-screenshooter -r
+## Panels
+#: Sidebar
+bindsym $mod+d exec ~/.nix-profile/bin/qs -c croissant ipc call sidebar toggle
+bindsym $mod+Ctrl+c exec ~/.nix-profile/bin/qs -c croissant ipc call sidebar toggle
+#: Clipboard history
+bindsym $mod+Ctrl+v exec ~/.nix-profile/bin/qs -c croissant ipc call sidebar page clipboard
+#: Sound output
+bindsym $mod+Ctrl+a exec ~/.nix-profile/bin/qs -c croissant ipc call sidebar page output
+#: Microphone
+bindsym $mod+Ctrl+m exec ~/.nix-profile/bin/qs -c croissant ipc call sidebar page input
+#: Network
+bindsym $mod+Ctrl+w exec ~/.nix-profile/bin/qs -c croissant ipc call sidebar page network
+#: Bluetooth
+bindsym $mod+Ctrl+b exec ~/.nix-profile/bin/qs -c croissant ipc call sidebar page bluetooth
+#: Calendar
+bindsym $mod+Ctrl+d exec ~/.nix-profile/bin/qs -c croissant ipc call sidebar page calendar
+#: Power
+bindsym $mod+Ctrl+p exec ~/.nix-profile/bin/qs -c croissant ipc call sidebar page power
 
+## Capture
+#: Screenshot region
+bindsym Print exec --no-startup-id ~/.local/scripts/croissant-capture region
+#: Screenshot screen
+bindsym Shift+Print exec --no-startup-id ~/.local/scripts/croissant-capture screen
+#: Record screen
+bindsym Mod1+Print exec --no-startup-id ~/.local/scripts/croissant-record toggle
+#: Colour picker
+bindsym $mod+Print exec --no-startup-id ~/.local/scripts/croissant-colorpick
+bindsym $mod+c exec --no-startup-id ~/.local/scripts/croissant-colorpick
+#: Region to clipboard
+bindsym $mod+s exec --no-startup-id ~/.local/scripts/croissant-capture region --no-save
+#: Region to file and clipboard
+bindsym $mod+Shift+s exec --no-startup-id ~/.local/scripts/croissant-capture region
+
+## Style
+#: Night light
+bindsym $mod+Ctrl+n exec --no-startup-id ~/.local/scripts/croissant-nightlight toggle
+#: Next wallpaper
+bindsym $mod+Ctrl+space exec --no-startup-id ~/.local/scripts/croissant-wallpaper next
+#: Previous wallpaper
+bindsym $mod+Ctrl+Shift+space exec --no-startup-id ~/.local/scripts/croissant-wallpaper prev
+
+## System
+#: Lock screen
+bindsym $mod+Shift+l exec --no-startup-id ~/.local/scripts/i3-lock
+#: Log out
+bindsym Ctrl+Mod1+Delete exec xfce4-session-logout
+
+## Media
+#: Volume up
 bindsym XF86AudioRaiseVolume exec --no-startup-id wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+
+#: Volume down
 bindsym XF86AudioLowerVolume exec --no-startup-id wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-
+#: Mute
 bindsym XF86AudioMute exec --no-startup-id wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle
+#: Mute microphone
 bindsym XF86AudioMicMute exec --no-startup-id wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle
+#: Next track
 bindsym XF86AudioNext exec --no-startup-id playerctl next
+#: Play or pause
 bindsym XF86AudioPause exec --no-startup-id playerctl play-pause
 bindsym XF86AudioPlay exec --no-startup-id playerctl play-pause
+#: Previous track
 bindsym XF86AudioPrev exec --no-startup-id playerctl previous
 
 exec --no-startup-id setxkbmap -layout us -variant altgr-intl -option caps:ctrl_modifier

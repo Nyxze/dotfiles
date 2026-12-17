@@ -1,7 +1,7 @@
 #:schema https://yazi-rs.github.io/schemas/theme.json
 
-# Endfield theme for Yazi.
-# Keep this in sync with ../theme/endfield.* and ghostty/themes/endfield.
+# Croissant theme for Yazi.
+# Keep this in sync with ../theme/croissant.* and ghostty/themes/croissant.
 #
 # The desktop design system uses colour as punctuation rather than surface
 # treatment: neutral chrome, yellow for focus/selection, and status colours only

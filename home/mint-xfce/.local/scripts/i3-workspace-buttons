@@ -1,6 +1,13 @@
 #!/usr/bin/python3
-"""i3 workspace buttons shown alongside the Xfce top panel on workspaces 1–5."""
+"""Croissant plates for the i3 top strip on workspaces 1–5.
 
+Three corner-cut plates sit over the wallpaper: the workspace switcher at the
+left, the focused window in the middle, and a ground behind the native Xfce
+tray at the right. The tray itself stays Xfce's, so the clock and the status
+icons keep working when this process is not running.
+"""
+
+import datetime
 import json
 from pathlib import Path
 import subprocess
@@ -10,95 +17,473 @@ import threading
 import gi
 
 gi.require_version("Gdk", "3.0")
+gi.require_version("GdkX11", "3.0")
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gdk, GLib, Gtk
+gi.require_version("Pango", "1.0")
+gi.require_version("PangoCairo", "1.0")
+from gi.repository import Gdk, GdkX11, GLib, Gtk, Pango, PangoCairo
+
+import cairo
+
+DEEP = (11 / 255, 17 / 255, 24 / 255)
+PANEL = (17 / 255, 26 / 255, 35 / 255)
+RAISED = (27 / 255, 39 / 255, 51 / 255)
+LINE = (58 / 255, 74 / 255, 89 / 255)
+TEXT = (232 / 255, 237 / 255, 241 / 255)
+SECONDARY = (170 / 255, 183 / 255, 194 / 255)
+MUTED = (138 / 255, 153 / 255, 166 / 255)
+ACCENT = (1, 212 / 255, 0)
+DANGER = (1, 107 / 255, 69 / 255)
+ACCENT_SOFT = (1, 225 / 255, 77 / 255)
+
+CUT = 10  # The 45 degree cut, as in the shell's plates.
+BLEED = 8  # Plates at the screen edges run off it, so only the cut side shows a border.
+HOME = Path.home()
+GRID = HOME / ".config/theme/grid.png"
 
 
-STYLE = b"""
-/* The top edge of i3-wallpaper is #0B1118 across the full screen. X11 has no
- * compositor here, so an opaque matching fill gives the wallpaper appearance. */
-window { background-color: #0b1118; }
-button {
-    background: transparent;
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
-    color: #aab7c2;
-    font: 16px "JetBrainsMono Nerd Font";
-    min-height: 28px;
-    min-width: 36px;
-    padding: 2px 6px 0;
-}
-button.active {
-    border-top: 2px solid #ffd400;
-    color: #e8edf1;
-    padding-top: 0;
-}
-button.urgent {
-    border-top: 2px solid #ff6b45;
-    color: #ff6b45;
-    padding-top: 0;
-}
-button:hover { background: #3a4a59; }
-"""
+def trace(cr, width, height, left_cut, right_cut):
+    """A plate outline whose lower corners are cut where asked."""
+    inset = .5
+    cr.move_to(inset, inset)
+    cr.line_to(width - inset, inset)
+    cr.line_to(width - inset, height - inset - (CUT if right_cut else 0))
+    if right_cut:
+        cr.line_to(width - inset - CUT, height - inset)
+    else:
+        cr.line_to(width - inset, height - inset)
+    if left_cut:
+        cr.line_to(inset + CUT, height - inset)
+        cr.line_to(inset, height - inset - CUT)
+    else:
+        cr.line_to(inset, height - inset)
+    cr.close_path()
 
 
-class WorkspaceButtons(Gtk.Window):
-    def __init__(self):
+def paint_plate(cr, texture, width, height, left_cut, right_cut):
+    trace(cr, width, height, left_cut, right_cut)
+    cr.set_source_rgba(*PANEL, .88)
+    cr.fill_preserve()
+    cr.save()
+    cr.clip_preserve()
+    if texture is not None:
+        pattern = cairo.SurfacePattern(texture)
+        pattern.set_extend(cairo.EXTEND_REPEAT)
+        cr.set_source(pattern)
+        cr.paint()
+    cr.restore()
+    cr.set_source_rgba(*LINE, 1)
+    cr.set_line_width(1)
+    cr.stroke()
+
+
+def text_layout(cr, text, size, weight=Pango.Weight.NORMAL):
+    layout = PangoCairo.create_layout(cr)
+    layout.set_font_description(Pango.FontDescription(f"HarmonyOS Sans {size}"))
+    attributes = Pango.AttrList()
+    attributes.insert(Pango.attr_weight_new(weight))
+    layout.set_attributes(attributes)
+    layout.set_text(text, -1)
+    return layout
+
+
+CELL = 40
+PAD = 8
+
+
+def paint_cells(cr, height, x0, numbers, active_number, urgent=(), occupied=(), hover=None):
+    """The workspace cells: a rule and a glow under the active one."""
+    for index, number in enumerate(numbers):
+        x = x0 + index * CELL
+        active = number == active_number
+        alert = number in urgent
+        if hover == number and not active:
+            cr.set_source_rgba(*RAISED, 1)
+            cr.rectangle(x, 1, CELL, height - 2)
+            cr.fill()
+        if active:
+            # A soft glow under the rule: the one place the accent gets to spread.
+            glow = cairo.LinearGradient(0, 0, 0, height)
+            glow.add_color_stop_rgba(0, *ACCENT, .26)
+            glow.add_color_stop_rgba(1, *ACCENT, 0)
+            cr.set_source(glow)
+            cr.rectangle(x, 1, CELL, height - 1)
+            cr.fill()
+        if active or alert:
+            cr.set_source_rgba(*(DANGER if alert and not active else ACCENT), 1)
+            cr.rectangle(x + 6, 1, CELL - 12, 3)
+            cr.fill()
+        colour = ACCENT if active else DANGER if alert else TEXT if hover == number else MUTED
+        layout = text_layout(cr, str(number), 14, Pango.Weight.SEMIBOLD if active else Pango.Weight.NORMAL)
+        text_width, text_height = layout.get_pixel_size()
+        cr.set_source_rgba(*colour, 1)
+        cr.move_to(x + (CELL - text_width) / 2, (height - text_height) / 2 + 1)
+        PangoCairo.show_layout(cr, layout)
+        if number in occupied:
+            cr.set_source_rgba(*(ACCENT if active else SECONDARY), 1 if active else .7)
+            cr.rectangle(x + CELL / 2 - 2, height - 7, 4, 2)
+            cr.fill()
+
+
+class Plate(Gtk.Window):
+    """A borderless, translucent window that paints one plate."""
+
+    def __init__(self, left_cut=False, right_cut=False):
         super().__init__(type=Gtk.WindowType.POPUP)
+        self.left_cut, self.right_cut = left_cut, right_cut
+        self.set_title("croissant-plate")
         self.set_decorated(False)
         self.set_accept_focus(False)
         self.set_skip_taskbar_hint(True)
         self.set_skip_pager_hint(True)
         self.set_type_hint(Gdk.WindowTypeHint.DOCK)
-        self.set_size_request(240, 32)
+        self.set_app_paintable(True)
+        visual = self.get_screen().get_rgba_visual()
+        if visual is not None:
+            self.set_visual(visual)
+        self.area = Gtk.DrawingArea()
+        self.area.connect("draw", self.draw)
+        self.add(self.area)
+        try:
+            self.texture = cairo.ImageSurface.create_from_png(str(GRID))
+        except (OSError, cairo.Error):
+            self.texture = None
 
-        provider = Gtk.CssProvider()
-        provider.load_from_data(STYLE)
-        Gtk.StyleContext.add_provider_for_screen(
-            Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
-        )
+    def paint_ground(self, cr, width, height):
+        paint_plate(cr, self.texture, width, height, self.left_cut, self.right_cut)
 
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
-        self.add(row)
-        self.buttons = {}
-        for number in range(1, 6):
-            button = Gtk.Button(label=str(number))
-            button.set_relief(Gtk.ReliefStyle.NONE)
-            button.connect("clicked", self.switch, number)
-            row.pack_start(button, True, True, 0)
-            self.buttons[number] = button
+    def draw(self, widget, cr):
+        width, height = widget.get_allocated_width(), widget.get_allocated_height()
+        cr.set_operator(cairo.OPERATOR_SOURCE)
+        cr.set_source_rgba(0, 0, 0, 0)
+        cr.paint()
+        cr.set_operator(cairo.OPERATOR_OVER)
+        self.paint_ground(cr, width, height)
+        self.paint_content(cr, width, height)
+        return False
 
+    def paint_content(self, cr, width, height):
+        pass
+
+    def place(self, x, y, width, height):
+        self.set_size_request(width, height)
+        self.resize(width, height)
+        self.move(x, y)
+        self.show_all()
+        self.get_window().lower()
+
+
+class Switcher(Plate):
+    CELL = CELL
+    PAD = PAD
+
+    def __init__(self):
+        super().__init__(right_cut=True)
+        self.focused = 1
+        self.urgent = set()
+        self.occupied = set()
+        self.hover = None
+        self.area.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.POINTER_MOTION_MASK
+                             | Gdk.EventMask.LEAVE_NOTIFY_MASK)
+        self.area.connect("button-press-event", self.pressed)
+        self.area.connect("motion-notify-event", self.moved)
+        self.area.connect("leave-notify-event", self.left)
+
+    @property
+    def span(self):
+        return BLEED + self.PAD * 2 + self.CELL * 5 + CUT
+
+    def cell_at(self, x):
+        index = int((x - BLEED - self.PAD) // self.CELL)
+        return index + 1 if 0 <= index < 5 else None
+
+    def pressed(self, _area, event):
+        number = self.cell_at(event.x)
+        if number:
+            subprocess.Popen([Path(__file__).with_name("i3-desktop"), "select", str(number)])
+        return True
+
+    def moved(self, _area, event):
+        number = self.cell_at(event.x)
+        if number != self.hover:
+            self.hover = number
+            self.area.queue_draw()
+
+    def left(self, *_):
+        self.hover = None
+        self.area.queue_draw()
+
+    def paint_content(self, cr, width, height):
+        paint_cells(cr, height, BLEED + self.PAD, range(1, 6), self.focused,
+                    self.urgent, self.occupied, self.hover)
+
+
+class Focus(Plate):
+    """The focused window's icon and title, centred in the strip."""
+
+    def __init__(self):
+        super().__init__(left_cut=True, right_cut=True)
+        self.title = ""
+        self.icon = None
+
+    def set_window(self, title, icon_names):
+        self.title = title
+        self.icon = None
+        theme = Gtk.IconTheme.get_default()
+        for name in icon_names:
+            if name and theme.has_icon(name):
+                self.icon = theme.load_icon(name, 16, 0)
+                break
+        self.area.queue_draw()
+
+    @staticmethod
+    def measure(title):
+        surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1, 1)
+        layout = text_layout(cairo.Context(surface), title, 11)
+        return layout.get_pixel_size()[0]
+
+    def paint_content(self, cr, width, height):
+        x = CUT + 6
+        if self.icon is not None:
+            Gdk.cairo_set_source_pixbuf(cr, self.icon, x, (height - 16) / 2)
+            cr.paint()
+            x += 24
+        layout = text_layout(cr, self.title, 11)
+        layout.set_width(int((width - x - CUT - 6) * Pango.SCALE))
+        layout.set_ellipsize(Pango.EllipsizeMode.END)
+        _, text_height = layout.get_pixel_size()
+        cr.set_source_rgba(*SECONDARY, 1)
+        cr.move_to(x, (height - text_height) / 2 + 1)
+        PangoCairo.show_layout(cr, layout)
+
+
+class Ground(Plate):
+    """The plate under the Xfce tray; the tray paints itself on top."""
+
+    def __init__(self):
+        super().__init__(left_cut=True)
+
+
+class Companion(Gtk.Window):
+    """The strip on a screen that does not host the Xfce panel: its own
+    workspaces and the time, so no screen is left without them. It reserves
+    its height like a panel so tiled windows start below it."""
+
+    RIGHT = 132
+    HEIGHT = 32
+
+    def __init__(self):
+        super().__init__(type=Gtk.WindowType.TOPLEVEL)
+        self.set_title("croissant-strip")
+        self.set_decorated(False)
+        self.set_accept_focus(False)
+        self.set_skip_taskbar_hint(True)
+        self.set_skip_pager_hint(True)
+        self.set_type_hint(Gdk.WindowTypeHint.DOCK)
+        self.set_app_paintable(True)
+        visual = self.get_screen().get_rgba_visual()
+        if visual is not None:
+            self.set_visual(visual)
+        try:
+            self.texture = cairo.ImageSurface.create_from_png(str(GRID))
+        except (OSError, cairo.Error):
+            self.texture = None
+        self.cells, self.active = [0], None
+        self.reserved = None
+        self.area = Gtk.DrawingArea()
+        self.area.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+        self.area.connect("draw", self.draw)
+        self.area.connect("button-press-event", self.pressed)
+        self.add(self.area)
+        GLib.timeout_add_seconds(20, self.tick)
+
+    @property
+    def span(self):
+        return PAD * 2 + CELL * len(self.cells) + CUT
+
+    def tick(self):
+        self.area.queue_draw()
+        return True
+
+    def pressed(self, _area, event):
+        index = int((event.x - PAD) // CELL)
+        if 0 <= index < len(self.cells) and event.x < self.span:
+            subprocess.Popen([Path(__file__).with_name("i3-desktop"), "select", str(self.cells[index])])
+        return True
+
+    def draw(self, widget, cr):
+        width, height = widget.get_allocated_width(), widget.get_allocated_height()
+        cr.set_operator(cairo.OPERATOR_SOURCE)
+        cr.set_source_rgba(0, 0, 0, 0)
+        cr.paint()
+        cr.set_operator(cairo.OPERATOR_OVER)
+        paint_plate(cr, self.texture, self.span, height, False, True)
+        paint_cells(cr, height, PAD, self.cells, self.active)
+        cr.save()
+        cr.translate(width - self.RIGHT, 0)
+        paint_plate(cr, self.texture, self.RIGHT, height, True, False)
+        now = datetime.datetime.now()
+        clock = text_layout(cr, now.strftime("%H:%M"), 13, Pango.Weight.SEMIBOLD)
+        date = text_layout(cr, now.strftime("%a %d %b"), 9)
+        clock_width, clock_height = clock.get_pixel_size()
+        cr.set_source_rgba(*ACCENT_SOFT, 1)
+        cr.move_to(CUT + 8, (height - clock_height) / 2 - 1)
+        PangoCairo.show_layout(cr, clock)
+        cr.set_source_rgba(*MUTED, 1)
+        cr.move_to(CUT + 8 + clock_width + 8, (height - date.get_pixel_size()[1]) / 2 + 1)
+        PangoCairo.show_layout(cr, date)
+        cr.restore()
+        return False
+
+    def show_for(self, rect, cells, active):
+        self.cells, self.active = cells, active
+        x, y, width = rect["x"], rect["y"], rect["width"]
+        self.set_size_request(width, self.HEIGHT)
+        self.resize(width, self.HEIGHT)
+        self.move(x, y)
+        self.show_all()
+        self.area.queue_draw()
+        if self.reserved != (x, y, width):
+            self.reserved = (x, y, width)
+            GLib.idle_add(self.reserve, x, y, width)
+
+    def reserve(self, x, y, width):
+        surface = self.get_window()
+        if surface is None:
+            return False
+        strut = f"0,0,{y + self.HEIGHT},0,0,0,0,0,{x},{x + width - 1},0,0"
+        for name, value in (("_NET_WM_STRUT_PARTIAL", strut), ("_NET_WM_STRUT", strut.split(",")[0:4])):
+            text = value if isinstance(value, str) else ",".join(value)
+            subprocess.run(["xprop", "-id", hex(surface.get_xid()), "-f", name, "32c",
+                            "-set", name, text], check=False)
+        return False
+
+
+class Strip:
+    def __init__(self):
+        self.switcher, self.focus, self.ground = Switcher(), Focus(), Ground()
+        self.state = None
+        self.tree = {"occupied": set(), "title": "", "icons": [], "outputs": [], "workspaces": []}
+        self.companions = {}
         threading.Thread(target=self.listen, daemon=True).start()
+        threading.Thread(target=self.watch_tree, daemon=True).start()
+        GLib.idle_add(self.query_tree)
 
+    # --- geometry state from i3-workspace-panel, one JSON object per line ----
     def listen(self):
         for line in sys.stdin:
             GLib.idle_add(self.refresh, json.loads(line))
         GLib.idle_add(Gtk.main_quit)
 
-    @staticmethod
-    def switch(_button, number):
-        command = Path(__file__).with_name("i3-desktop")
-        subprocess.Popen([command, "select", str(number)])
-
     def refresh(self, state):
+        self.state = state
+        self.layout()
+
+    # --- what i3 says is on the workspaces ------------------------------------
+    def watch_tree(self):
+        with subprocess.Popen(["i3-msg", "-r", "-t", "subscribe", "-m", '["window","workspace","output"]'],
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) as events:
+            for _ in events.stdout:
+                GLib.idle_add(self.query_tree)
+
+    def query_tree(self):
+        def work():
+            try:
+                def ask(kind):
+                    return json.loads(subprocess.check_output(["i3-msg", "-r", "-t", kind], text=True))
+                tree, outputs, workspaces = ask("get_tree"), ask("get_outputs"), ask("get_workspaces")
+            except (OSError, ValueError, subprocess.CalledProcessError):
+                return
+            GLib.idle_add(self.take_tree, {**self.read_tree(tree), "outputs": outputs, "workspaces": workspaces})
+        threading.Thread(target=work, daemon=True).start()
+        return False
+
+    @staticmethod
+    def read_tree(root):
+        occupied, found = set(), {"title": "", "icons": []}
+
+        def windows(node, hit):
+            for child in node.get("nodes", []) + node.get("floating_nodes", []):
+                name = child.get("name") or ""
+                if child.get("window") and not name.startswith("croissant-"):
+                    hit.append(child)
+                windows(child, hit)
+
+        def walk(node):
+            if node.get("type") == "workspace" and 1 <= node.get("num", -1) <= 5:
+                hit = []
+                windows(node, hit)
+                if hit:
+                    occupied.add(node["num"])
+                for window in hit:
+                    if window.get("focused"):
+                        properties = window.get("window_properties") or {}
+                        klass = properties.get("class") or ""
+                        found["title"] = window.get("name") or ""
+                        found["icons"] = [klass, klass.lower(), (properties.get("instance") or "").lower()]
+                return
+            for child in node.get("nodes", []):
+                walk(child)
+
+        walk(root)
+        return {"occupied": occupied, **found}
+
+    def take_tree(self, tree):
+        self.tree = tree
+        self.layout()
+
+    def update_companions(self):
+        outputs = [o for o in self.tree["outputs"] if o["active"]]
+        workspaces = self.tree["workspaces"]
+        if len(outputs) < 2:
+            host = None
+            others = {}
+        else:
+            if self.state is not None:
+                host = next((o for o in outputs if (o["rect"]["x"], o["rect"]["y"]) ==
+                             (self.state["x"], self.state["y"])), None)
+            else:
+                focused = next((w for w in workspaces if w["focused"]), None)
+                host = next((o for o in outputs if focused and o["name"] == focused["output"]), None)
+            others = {o["name"]: o for o in outputs if o is not host}
+        for name in [name for name in self.companions if name not in others]:
+            self.companions.pop(name).destroy()
+        for name, output in others.items():
+            companion = self.companions.setdefault(name, Companion())
+            mine = [w for w in workspaces if w["output"] == name]
+            cells = list(range(1, 6)) if any(1 <= w["num"] <= 5 for w in mine) else [0]
+            companion.show_for(output["rect"], cells, next((w["num"] for w in mine if w["visible"]), None))
+
+    def layout(self):
+        state = self.state
+        self.update_companions()
         if state is None:
-            self.hide()
+            for plate in (self.switcher, self.focus, self.ground):
+                plate.hide()
             return
-        focused = state["focused"]
-        for number, button in self.buttons.items():
-            context = button.get_style_context()
-            for css_class, enabled in (
-                ("active", number == focused),
-                ("urgent", number != focused and number in state["urgent"]),
-            ):
-                if enabled:
-                    context.add_class(css_class)
-                else:
-                    context.remove_class(css_class)
-        self.move(state["x"], state["y"])
-        self.show_all()
+        x, y, width = state["x"], state["y"], state["width"]
+        height = 32
+        self.switcher.focused = state["focused"]
+        self.switcher.urgent = set(state["urgent"])
+        self.switcher.occupied = self.tree["occupied"]
+        self.switcher.place(x - BLEED, y, self.switcher.span, height)
+
+        tray = state["tray"]
+        self.ground.place(x + tray - 6, y, width - tray + 6 + BLEED, height)
+
+        title = self.tree["title"]
+        if title:
+            self.focus.set_window(title, self.tree["icons"])
+            wanted = self.focus.measure(title) + (24 if self.focus.icon else 0) + CUT * 2 + 12
+            room = tray - 6 - self.switcher.span - 40
+            plate = max(160, min(560, wanted, room))
+            if room >= 160:
+                self.focus.place(x + (width - plate) // 2, y, int(plate), height)
+            else:
+                self.focus.hide()
+        else:
+            self.focus.hide()
 
 
-WorkspaceButtons()
+Strip()
 Gtk.main()

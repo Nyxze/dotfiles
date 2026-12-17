@@ -113,5 +113,18 @@ hl.window_rule({
     no_focus = true,
 })
 
+hl.window_rule({
+    name = "croissant-floating-tools",
+    match = { title = "^croissant-" },
+    float = true,
+    center = true,
+})
+hl.window_rule({
+    name = "croissant-welcome",
+    match = { class = [[^(croissant-welcome|dev\.croissant\.welcome)$]] },
+    float = true,
+    center = true,
+})
+
 require("keybinds")
 require("init")

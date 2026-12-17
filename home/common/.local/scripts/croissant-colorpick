@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# croissant-colorpick: pick a pixel on screen, copy #RRGGBB, notify with it.
+set -euo pipefail
+
+NAME=croissant-colorpick
+
+usage() {
+    cat <<'USAGE'
+Usage: croissant-colorpick [OPTIONS]
+
+Click a pixel anywhere on screen. Its colour is copied to the clipboard as
+#RRGGBB and shown in a notification with a small swatch.
+
+Options:
+  --print      also print the hex on stdout
+  --dry-run    print what would run, change nothing
+  -h, --help   show this help
+
+Tools: X11 xcolor (or slop + maim + ImageMagick), xclip.
+       Wayland hyprpicker (or slurp + grim + ImageMagick), wl-copy.
+CROISSANT_SESSION=x11|wayland forces a session.
+USAGE
+}
+
+DRY=0
+PRINT=0
+while [ $# -gt 0 ]; do
+    case $1 in
+        --print) PRINT=1 ;;
+        --dry-run) DRY=1 ;;
+        -h|--help) usage; exit 0 ;;
+        *) echo "croissant-colorpick: unknown argument '$1'" >&2; usage >&2; exit 2 ;;
+    esac
+    shift
+done
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+notify() { # notify TITLE BODY [ICON]
+    if [ "$DRY" = 1 ]; then
+        printf 'notify: %s | %s\n' "$1" "$2"
+        return 0
+    fi
+    have notify-send || return 0
+    local icon=()
+    [ -z "${3:-}" ] || icon=(-i "$3")
+    notify-send -a System -u low -h "string:x-canonical-private-synchronous:$NAME" \
+        "${icon[@]}" "$1" "$2" || true
+}
+
+fail() {
+    echo "croissant-colorpick: $1" >&2
+    notify "Colour pick failed" "$1"
+    exit 1
+}
+
+session() {
+    case ${CROISSANT_SESSION:-} in
+        x11|wayland) echo "$CROISSANT_SESSION"; return ;;
+    esac
+    if [ -n "${WAYLAND_DISPLAY:-}" ]; then echo wayland; else echo x11; fi
+}
+
+# Anything containing an RRGGBB triplet becomes "#RRGGBB"; empty on no match.
+normalize_hex() {
+    local raw=${1//[[:space:]]/}
+    raw=${raw#\#}
+    raw=${raw#0x}
+    [[ $raw =~ ^[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$ ]] || return 1
+    printf '#%s\n' "$(printf '%s' "${raw:0:6}" | tr '[:lower:]' '[:upper:]')"
+}
+
+# Reads one pixel of a PNG on stdin as RRGGBB.
+pixel_hex() {
+    convert png:- -depth 8 -format '%[hex:u.p{0,0}]' info:
+}
+
+SESSION=$(session)
+HEX=
+
+if [ "$DRY" = 1 ]; then
+    echo "session=$SESSION"
+    HEX='#FFD400'
+elif [ "$SESSION" = wayland ]; then
+    if have hyprpicker; then
+        raw=$(hyprpicker -f hex 2>/dev/null) || exit 0     # Escape cancels
+    elif have slurp && have grim && have convert; then
+        area=$(slurp -p -f '%x,%y 1x1' 2>/dev/null) || exit 0
+        raw=$(grim -g "$area" -t png - | pixel_hex) || raw=
+    else
+        fail "hyprpicker missing (install hyprpicker)"
+    fi
+    HEX=$(normalize_hex "$raw") || fail "No colour read"
+    have wl-copy || fail "wl-copy missing (install wl-clipboard)"
+else
+    if have xcolor; then
+        raw=$(xcolor 2>/dev/null) || exit 0     # prints #rrggbb; Escape cancels
+    elif have slop && have maim && have convert; then
+        area=$(slop -t 0 -b 0 -f '%x %y' 2>/dev/null) || exit 0
+        read -r px py <<<"$area"
+        raw=$(maim -u -g "1x1+$px+$py" | pixel_hex) || raw=
+    else
+        fail "xcolor missing (install xcolor)"
+    fi
+    HEX=$(normalize_hex "$raw") || fail "No colour read"
+    have xclip || fail "xclip missing (install xclip)"
+fi
+
+if [ "$DRY" = 1 ]; then
+    if [ "$SESSION" = wayland ]; then echo "+ hyprpicker -f hex | wl-copy"
+    else echo "+ xcolor | xclip -selection clipboard"; fi
+else
+    if [ "$SESSION" = wayland ]; then
+        printf '%s' "$HEX" | wl-copy
+    else
+        printf '%s' "$HEX" | xclip -selection clipboard
+    fi
+fi
+
+# One swatch file, overwritten each time, so nothing accumulates.
+SWATCH=
+if [ "$DRY" != 1 ] && have convert; then
+    cache=${XDG_CACHE_HOME:-$HOME/.cache}/croissant
+    if mkdir -p -- "$cache" 2>/dev/null \
+        && convert -size 64x64 "xc:$HEX" -bordercolor '#3A4A59' -border 2 "$cache/swatch.png" 2>/dev/null; then
+        SWATCH=$cache/swatch.png
+    fi
+fi
+
+notify "Colour" "$HEX" "$SWATCH"
+if [ "$PRINT" = 1 ] || [ "$DRY" = 1 ]; then echo "$HEX"; fi

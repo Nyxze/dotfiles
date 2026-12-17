@@ -3,10 +3,13 @@
 TERMINAL_PACMAN_PACKAGES=(
     avahi
     base-devel
+    bat
     btop
     docker
     docker-buildx
     docker-compose
+    eza
+    fd
     fzf
     git
     go
@@ -25,6 +28,7 @@ TERMINAL_PACMAN_PACKAGES=(
     tmux
     uv
     yazi
+    zoxide
     zsh
     zsh-completions
 )

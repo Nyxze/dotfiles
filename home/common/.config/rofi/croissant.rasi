@@ -1,0 +1,48 @@
+/* Croissant launcher: the shared base plus the banner cursor. */
+
+@import "croissant-base.rasi"
+
+window {
+    background-color: @bg-panel;
+    border:           2px;
+    border-color:     @accent;
+    border-radius:    0;
+    location:         center;
+    width:            34%;
+    padding:          16px;
+}
+
+mainbox {
+    children: [ inputbar, message, listview ];
+    spacing:  12px;
+}
+
+listview {
+    lines:        8;
+    columns:      1;
+    scrollbar:    false;
+    fixed-height: false;
+    spacing:      4px;
+}
+
+/* The banner, as far as rasi reaches. rofi has one background-image slot, so
+ * this is the trailing bands or the hatch and not both; the bands are the
+ * shape, the hatch is only the material.
+ *
+ * Drawn as an image rather than a gradient. rasi takes colour stops but not
+ * positions, and adding transparent stops to push the bands rightward barely
+ * moves them — its placement is not the even distribution it looks like.
+ *
+ * The mode is "width" and not "both". In rofi "both" means contain: it fits
+ * the image inside the row and leaves whatever is left over showing plain
+ * accent, and it reaches that fit by squeezing one axis harder than the other,
+ * which turns the diagonals into a staircase. "width" scales uniformly until
+ * the image spans the row and crops the overflow.
+ *
+ * Regenerate with theme/rofi-tail.py if the proportion changes. */
+element selected.normal {
+    background-color: @accent;
+    text-color:       @on-accent;
+    background-image: url("~/.config/theme/rofi-tail.png", width);
+}
+

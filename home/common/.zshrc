@@ -82,7 +82,7 @@ plugins=(git)
 if [[ -n ${ZSH:-} ]]; then
   source "$ZSH/oh-my-zsh.sh"
 fi
-source ~/.config/zsh/endfield.zsh-theme
+source ~/.config/zsh/croissant.zsh-theme
 
 # User configuration
 
@@ -119,3 +119,7 @@ if (( $+commands[mise] )); then
 fi
 
 source ~/.zsh_profile
+
+# History, completion and the guarded integrations (zoxide, fzf, eza, bat).
+# Last, so it overrides whatever oh-my-zsh and the profile set before it.
+[[ -r ~/.config/zsh/croissant.zsh ]] && source ~/.config/zsh/croissant.zsh

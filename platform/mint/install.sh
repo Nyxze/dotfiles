@@ -156,7 +156,7 @@ set_xfce_helper() {
 configure_desktop_defaults() {
     set_xfce_helper WebBrowser brave
     set_xfce_helper FileManager nautilus
-    set_xfce_helper TerminalEmulator alacritty
+    set_xfce_helper TerminalEmulator "$(command -v ghostty >/dev/null && echo ghostty || echo alacritty)"
 
     xdg-mime default brave-browser.desktop x-scheme-handler/http
     xdg-mime default brave-browser.desktop x-scheme-handler/https
@@ -165,7 +165,7 @@ configure_desktop_defaults() {
 
     gsettings set org.gnome.desktop.interface gtk-theme Adwaita
     gsettings set org.gnome.desktop.interface color-scheme prefer-dark
-    gsettings set org.gnome.desktop.interface icon-theme endfield
+    gsettings set org.gnome.desktop.interface icon-theme croissant
 }
 
 show_progress "Configuring desktop defaults"

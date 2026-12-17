@@ -1,0 +1,201 @@
+#!/usr/bin/env bash
+# croissant-wallpaper: pick and apply a wallpaper from ~/.config/theme/wallpapers.
+set -euo pipefail
+
+NAME=croissant-wallpaper
+DEFAULT=blackhole   # the wallpaper of the login scene, so the lock dissolves into it
+FALLBACK=wire
+
+usage() {
+    cat <<'USAGE'
+Usage: croissant-wallpaper [COMMAND] [OPTIONS]
+
+Commands:
+  next        the next wallpaper (default)
+  prev        the previous one
+  set NAME    a wallpaper by name
+  list        names, one per line, in cycling order
+  current     the name in use
+  path        the file of the one in use
+  apply       re-apply the saved choice; run it once at login
+
+Wallpapers are the PNG/JPEG/WebP files in ~/.config/theme/wallpapers. The
+cycle starts at "wire" and continues alphabetically. The choice is saved in
+$XDG_STATE_HOME/croissant/wallpaper.
+
+Options:
+  --dry-run   print what would run, change nothing
+  -h, --help  show this help
+
+Tools: X11 feh. Wayland hyprpaper (through hyprctl).
+CROISSANT_SESSION=x11|wayland forces a session.
+USAGE
+}
+
+DRY=0
+CMD=next
+WANT=
+
+while [ $# -gt 0 ]; do
+    case $1 in
+        next|prev|list|current|path|apply) CMD=$1 ;;
+        set) CMD=set; shift; WANT=${1:-}
+             [ -n "$WANT" ] || { echo "croissant-wallpaper: set needs a name" >&2; exit 2; } ;;
+        --dry-run) DRY=1 ;;
+        -h|--help) usage; exit 0 ;;
+        *) echo "croissant-wallpaper: unknown argument '$1'" >&2; usage >&2; exit 2 ;;
+    esac
+    shift
+done
+
+DIR=${CROISSANT_WALLPAPER_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/theme/wallpapers}
+STATE_DIR=${XDG_STATE_HOME:-$HOME/.local/state}/croissant
+STATE_FILE=$STATE_DIR/wallpaper
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+notify() { # notify TITLE BODY
+    if [ "$DRY" = 1 ]; then
+        printf 'notify: %s | %s\n' "$1" "$2"
+        return 0
+    fi
+    have notify-send || return 0
+    notify-send -a System -u low -h "string:x-canonical-private-synchronous:$NAME" "$1" "$2" || true
+}
+
+fail() {
+    echo "croissant-wallpaper: $1" >&2
+    notify "Wallpaper failed" "$1"
+    exit 1
+}
+
+session() {
+    case ${CROISSANT_SESSION:-} in
+        x11|wayland) echo "$CROISSANT_SESSION"; return ;;
+    esac
+    if [ -n "${WAYLAND_DISPLAY:-}" ]; then echo wayland; else echo x11; fi
+}
+
+# --- catalogue --------------------------------------------------------------
+# "name<TAB>path" for each wallpaper: the default first, then "wire", the rest alphabetical.
+catalogue() {
+    local file name ext
+    [ -d "$DIR" ] || return 0
+    for file in "$DIR"/*; do
+        [ -f "$file" ] || continue
+        ext=${file##*.}
+        case ${ext,,} in png|jpg|jpeg|webp) ;; *) continue ;; esac
+        name=$(basename -- "${file%.*}")
+        printf '%s\t%s\n' "$name" "$file"
+    done | LC_ALL=C sort -t "$(printf '\t')" -k1,1 | awk -F '\t' -v first="$DEFAULT" -v second="$FALLBACK" '
+        $1 == first { head = $0; next }
+        $1 == second { next_ = $0; next }
+        { rest[++n] = $0 }
+        END { if (head != "") print head; if (next_ != "") print next_; for (i = 1; i <= n; i++) print rest[i] }'
+}
+
+path_of() { # path_of NAME
+    catalogue | awk -F '\t' -v want="$1" '$1 == want { print $2; exit }'
+}
+
+saved_name() { cat "$STATE_FILE" 2>/dev/null | head -n1 || true; }
+
+# The saved name if it still exists, else "wire", else the first file.
+current_name() {
+    local saved
+    saved=$(saved_name)
+    if [ -n "$saved" ] && [ -n "$(path_of "$saved")" ]; then
+        echo "$saved"
+    elif [ -n "$(path_of "$DEFAULT")" ]; then
+        echo "$DEFAULT"
+    elif [ -n "$(path_of "$FALLBACK")" ]; then
+        echo "$FALLBACK"
+    else
+        catalogue | head -n1 | cut -f1
+    fi
+}
+
+# step_name DIRECTION: the neighbour of the current wallpaper, wrapping around.
+step_name() {
+    local direction=$1 current
+    current=$(current_name)
+    catalogue | cut -f1 | awk -v cur="$current" -v dir="$direction" '
+        { names[NR] = $0; if ($0 == cur) at = NR }
+        END {
+            if (NR == 0) exit 1
+            if (!at) at = 1
+            if (dir == "prev") at = (at + NR - 2) % NR + 1
+            else at = at % NR + 1
+            print names[at]
+        }'
+}
+
+# --- applying ---------------------------------------------------------------
+apply_x11() { # apply_x11 PATH
+    have feh || fail "feh missing (install feh)"
+    if [ "$DRY" = 1 ]; then echo "+ feh --no-fehbg --bg-fill $1"; return 0; fi
+    feh --no-fehbg --bg-fill "$1"
+}
+
+apply_wayland() { # apply_wayland PATH [TRIES]
+    local path=$1 tries=${2:-1} out i
+    have hyprctl || fail "hyprctl missing (install hyprland)"
+    if [ "$DRY" = 1 ]; then
+        echo "+ hyprctl hyprpaper preload $path"
+        echo "+ hyprctl hyprpaper wallpaper ,$path,cover"
+        return 0
+    fi
+    for ((i = 1; i <= tries; i++)); do
+        if pgrep -x hyprpaper >/dev/null 2>&1; then
+            # Older hyprpaper needs the file preloaded; 0.8 loads on demand and
+            # may reject the verb, which is harmless.
+            hyprctl hyprpaper preload "$path" >/dev/null 2>&1 || true
+            if out=$(hyprctl hyprpaper wallpaper ",$path,cover" 2>&1); then
+                case $out in *[Ee]rror*|*nvalid*) ;; *) return 0 ;; esac
+            fi
+        fi
+        [ "$i" -ge "$tries" ] || sleep 0.5
+    done
+    fail "hyprpaper not ready"
+}
+
+# apply_name NAME [QUIET]: set it, save it, tell the user (unless QUIET).
+# QUIET is for login, where hyprpaper may still be starting, so wait for it.
+apply_name() {
+    local name=$1 quiet=${2:-0} path
+    path=$(path_of "$name")
+    [ -n "$path" ] || fail "No wallpaper named $name"
+    if [ "$(session)" = wayland ]; then
+        apply_wayland "$path" "$([ "$quiet" = 1 ] && echo 20 || echo 1)"
+    else
+        apply_x11 "$path"
+    fi
+    if [ "$DRY" = 1 ]; then
+        echo "state: $name"
+    else
+        mkdir -p -- "$STATE_DIR"
+        printf '%s\n' "$name" > "$STATE_FILE.tmp.$$"
+        mv -f -- "$STATE_FILE.tmp.$$" "$STATE_FILE"
+    fi
+    [ "$quiet" = 1 ] || notify "Wallpaper" "$name"
+}
+
+case $CMD in
+    list) catalogue | cut -f1 ;;
+    current)
+        name=$(current_name)
+        [ -n "$name" ] || { echo "croissant-wallpaper: no wallpapers in $DIR" >&2; exit 1; }
+        echo "$name" ;;
+    path)
+        name=$(current_name)
+        [ -n "$name" ] || { echo "croissant-wallpaper: no wallpapers in $DIR" >&2; exit 1; }
+        path_of "$name" ;;
+    next|prev)
+        name=$(step_name "$CMD") || fail "No wallpapers in $DIR"
+        apply_name "$name" ;;
+    set) apply_name "$WANT" ;;
+    apply)
+        name=$(current_name)
+        [ -n "$name" ] || fail "No wallpapers in $DIR"
+        apply_name "$name" 1 ;;
+esac

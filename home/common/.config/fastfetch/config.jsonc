@@ -1,0 +1,63 @@
+// Croissant fastfetch layout.
+//
+// The logo is drawn in the palette (accent, soft accent, line); the keys take
+// the accent and the values stay in the reading colour. Colour is punctuation,
+// so there is no rainbow strip: a single run of the three accent steps closes
+// the block. Keys are padded in the strings below rather than through a
+// display option so the layout does not depend on the fastfetch version.
+//
+// Modules that find nothing to report (no battery on a desktop, no GPU in a
+// VM) are skipped by fastfetch itself, so this file needs no per-host edits.
+{
+  "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
+  "logo": {
+    "type": "file",
+    "source": "~/.config/fastfetch/croissant.txt",
+    "color": {
+      "1": "38;2;255;212;0",
+      "2": "38;2;255;225;77",
+      "3": "38;2;58;74;89"
+    },
+    "padding": { "top": 1, "left": 1, "right": 3 }
+  },
+  "display": {
+    "separator": "  ",
+    "color": {
+      "keys": "38;2;255;212;0",
+      "title": "38;2;232;237;241",
+      "output": "38;2;232;237;241",
+      "separator": "38;2;58;74;89"
+    }
+  },
+  "modules": [
+    {
+      "type": "custom",
+      "format": "\u001b[38;2;255;212;0m▞▞▞ \u001b[38;2;232;237;241;1mC R O I S S A N T\u001b[0m \u001b[38;2;255;212;0m▞▞▞"
+    },
+    "title",
+    {
+      "type": "custom",
+      "format": "\u001b[38;2;58;74;89m──────────────────────────────"
+    },
+    { "type": "os", "key": "OS      " },
+    { "type": "host", "key": "HOST    " },
+    { "type": "kernel", "key": "KERNEL  " },
+    { "type": "uptime", "key": "UPTIME  " },
+    { "type": "shell", "key": "SHELL   " },
+    { "type": "wm", "key": "WM      " },
+    { "type": "terminal", "key": "TERM    " },
+    { "type": "cpu", "key": "CPU     " },
+    { "type": "gpu", "key": "GPU     " },
+    { "type": "memory", "key": "MEMORY  " },
+    { "type": "disk", "key": "DISK    ", "folders": "/" },
+    { "type": "battery", "key": "BATTERY " },
+    {
+      "type": "custom",
+      "format": "\u001b[38;2;58;74;89m──────────────────────────────"
+    },
+    {
+      "type": "custom",
+      "format": "\u001b[38;2;255;212;0m▰▰▰\u001b[38;2;255;225;77m▰▰\u001b[38;2;58;74;89m▰▰▰▰▰"
+    }
+  ]
+}

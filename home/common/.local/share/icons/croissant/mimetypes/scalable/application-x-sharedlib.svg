@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <path d="M9 4H29L39 14V44H9Z" fill="#111A23" fill-opacity="0.4" stroke="#8A99A6" stroke-width="1.5" stroke-linejoin="miter"/><path d="M29 4V14H39" fill="none" stroke="#8A99A6" stroke-width="1.5" stroke-linejoin="miter"/>
+  <path d="M22.5 26.83L20.75 25.5L17.25 25.5L15.5 26.83L15.5 28.17L17.25 29.5L20.75 29.5L22.5 30.83L22.5 32.17L20.75 33.5L17.25 33.5L15.5 32.17M27.25 25.5L30.75 25.5L32.5 26.83L32.5 32.17L30.75 33.5L27.25 33.5L25.5 32.17L25.5 26.83L27.25 25.5" fill="none" stroke="#AAB7C2" stroke-width="1.5" stroke-linejoin="miter" stroke-miterlimit="4"/>
+</svg>

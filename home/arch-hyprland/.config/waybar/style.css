@@ -6,7 +6,7 @@
  * this language needs a clip GTK does not have, and painting one as a triangle
  * only works over a flat known ground, which a transparent bar is not. */
 
-@import "../theme/endfield.css";
+@import "../theme/croissant.css";
 
 * {
     font-family: "HarmonyOS Sans", "NotoMono Nerd Font", sans-serif;

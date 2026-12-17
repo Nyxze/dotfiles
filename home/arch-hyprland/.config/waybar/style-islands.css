@@ -10,7 +10,7 @@
  * Hover answers with the border, not with a fill — a yellow fill is reserved for
  * the active workspace, and nothing else may borrow it. */
 
-@import "../theme/endfield.css";
+@import "../theme/croissant.css";
 
 * {
     font-family: "HarmonyOS Sans", "NotoMono Nerd Font", sans-serif;

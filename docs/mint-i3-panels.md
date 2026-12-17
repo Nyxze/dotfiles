@@ -24,7 +24,7 @@ disposition Mint avant de la déplacer et refuse un profil personnalisé.
 `i3-workspace-panel-watchdog` le relance si sa connexion à i3 ou X11 tombe ;
 un verrou évite de lancer plusieurs superviseurs après un rechargement d'i3.
 
-`Super+D` ouvre ou ferme la sidebar Endfield. Sur Mint, ses panneaux Quickshell
+`Super+D` ouvre ou ferme la sidebar Croissant. Sur Mint, ses panneaux Quickshell
 sont des fenêtres flottantes placées sous la barre Xfce : ils se superposent aux
 applications sans agrandir la zone réservée. i3 les redimensionne quand le
 contenu d'une page change ; les pages longues défilent dans l'espace disponible.

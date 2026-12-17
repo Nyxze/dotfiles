@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=X-GNOME-Metatheme
+Name=Croissant
+Comment=Croissant palette and textures for GTK 3
+
+[X-GNOME-Metatheme]
+GtkTheme=Croissant
+IconTheme=croissant
+CursorTheme=Bibata-Modern-Classic

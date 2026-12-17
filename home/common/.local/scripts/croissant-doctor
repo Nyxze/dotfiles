@@ -1,0 +1,260 @@
+#!/usr/bin/env bash
+# croissant-doctor: compact health report of the Croissant install.
+set -uo pipefail
+
+usage() {
+    cat <<'USAGE'
+Usage: croissant-doctor [OPTIONS]
+
+Checks the commands the desktop needs and whether its pieces are running,
+then prints a compact table:  ✔ present   ✘ missing.
+
+A missing core piece (compositor, shell, launcher, notifications, terminal,
+clipboard, wallpaper) makes the exit status 1. A missing optional tool is
+shown and counted but does not fail the run.
+
+Options:
+  --profile P   arch-hyprland or mint-xfce (default: detected)
+  --tsv         one tab-separated row per check, for scripts:
+                ok|miss, core|opt, group, name, detail
+  -h, --help    show this help
+
+Running checks need a graphical session and are skipped without one.
+Honours NO_COLOR.
+USAGE
+}
+
+PROFILE=
+TSV=0
+while [ $# -gt 0 ]; do
+    case $1 in
+        --profile) shift; PROFILE=${1:-} ;;
+        --profile=*) PROFILE=${1#--profile=} ;;
+        --tsv) TSV=1 ;;
+        -h|--help) usage; exit 0 ;;
+        *) echo "croissant-doctor: unknown argument '$1'" >&2; usage >&2; exit 2 ;;
+    esac
+    shift
+done
+
+case $PROFILE in
+    ''|arch-hyprland|mint-xfce) ;;
+    *) echo "croissant-doctor: unknown profile '$PROFILE'" >&2; exit 2 ;;
+esac
+
+ROOT=${CROISSANT_ROOT:-}
+SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+
+# Nix-installed tools (Quickshell on Mint) live outside the login PATH.
+PATH="$PATH:$HOME/.nix-profile/bin:$HOME/.local/bin"
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+detect_profile() {
+    if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
+        echo arch-hyprland
+    elif [ -n "${DISPLAY:-}" ]; then
+        echo mint-xfce
+    elif grep -qiE '^(ID|ID_LIKE)=.*(arch)' "$ROOT/etc/os-release" 2>/dev/null; then
+        echo arch-hyprland
+    else
+        echo mint-xfce
+    fi
+}
+[ -n "$PROFILE" ] || PROFILE=$(detect_profile)
+
+if [ "$PROFILE" = arch-hyprland ]; then
+    PKG=pacman
+    SESSION_NAME=Wayland
+else
+    PKG=apt
+    SESSION_NAME=X11
+fi
+
+# --- colour -----------------------------------------------------------------
+if [ "$TSV" != 1 ] && [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+    C_ACC=$'\e[38;2;255;212;0m'  C_OK=$'\e[38;2;139;211;46m'  C_BAD=$'\e[38;2;255;107;69m'
+    C_DIM=$'\e[38;2;138;153;166m' C_TXT=$'\e[38;2;232;237;241m' C_OFF=$'\e[0m' C_BOLD=$'\e[1m'
+else
+    C_ACC= C_OK= C_BAD= C_DIM= C_TXT= C_OFF= C_BOLD=
+fi
+
+# --- results ----------------------------------------------------------------
+# Each row: STATUS|LEVEL|GROUP|NAME|DETAIL   (STATUS ok|miss, LEVEL core|opt)
+ROWS=()
+add() { ROWS+=("$1|$2|$3|$4|$5"); }
+
+# version_of CMD: first dotted number printed by `CMD --version`, if any.
+version_of() {
+    local cmd=$1 flag=--version out
+    case $cmd in rofi|hyprctl) flag=-version ;; esac
+    [ "$cmd" = hyprctl ] && flag=version
+    out=$(timeout 2 "$cmd" "$flag" 2>/dev/null </dev/null | head -n 3) || return 0
+    printf '%s\n' "$out" | grep -oE '[0-9]+(\.[0-9]+)+' | head -n 1
+}
+
+# hint PACKAGES: the install command for the active package manager.
+hint() { # hint APT_NAME PACMAN_NAME
+    if [ "$PKG" = pacman ]; then echo "pacman -S $2"; else echo "apt install $1"; fi
+}
+
+# check GROUP LEVEL LABEL "cmdA|cmdB" APT PACMAN: present when any alternative is.
+check() {
+    local group=$1 level=$2 label=$3 alts=$4 apt=$5 pacman=$6 alt found= IFS='|'
+    for alt in $alts; do
+        if have "$alt"; then found=$alt; break; fi
+    done
+    if [ -n "$found" ]; then
+        add ok "$level" "$group" "$label" "$(version_of "$found")"
+    else
+        add miss "$level" "$group" "$label" "$(hint "$apt" "$pacman")"
+    fi
+}
+
+# running GROUP LEVEL LABEL RESULT: RESULT 0 means up, anything else down.
+running() {
+    if [ "$4" = 0 ]; then add ok "$2" "$1" "$3" running
+    else add miss "$2" "$1" "$3" "not running"; fi
+}
+
+proc_alive() { # proc_alive NAME...
+    have pgrep || return 2
+    local name
+    for name in "$@"; do pgrep -x "$name" >/dev/null 2>&1 && return 0; done
+    # A wrapped binary (nix) does not carry the plain process name.
+    pgrep -f '(qs|quickshell)( .*)? -c croissant' >/dev/null 2>&1 && return 0
+    return 1
+}
+
+notify_daemon() { # 0 owned, 1 not, 2 cannot tell
+    if have busctl; then
+        busctl --user list --no-legend 2>/dev/null | grep -q '^org.freedesktop.Notifications ' && return 0 || return 1
+    elif have gdbus; then
+        gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
+            --method org.freedesktop.DBus.NameHasOwner org.freedesktop.Notifications 2>/dev/null \
+            | grep -q true && return 0 || return 1
+    fi
+    return 2
+}
+
+# --- the checks -------------------------------------------------------------
+CROISSANT_SCRIPTS=(croissant-menu croissant-keys croissant-capture croissant-record
+    croissant-colorpick croissant-nightlight croissant-wallpaper croissant-update
+    croissant-doctor croissant-about croissant-welcome)
+
+collect() {
+    if [ "$PROFILE" = arch-hyprland ]; then
+        check Core core hyprland "Hyprland|hyprland" hyprland hyprland
+        check Core core hyprctl hyprctl hyprland hyprland
+        check Core core quickshell "qs|quickshell" quickshell quickshell
+        check Core core rofi rofi rofi rofi
+        check Core core notify-send notify-send libnotify-bin libnotify
+        check Core core hyprpaper hyprpaper hyprpaper hyprpaper
+        check Core core terminal "ghostty|alacritty" alacritty ghostty
+        check Core core wl-copy wl-copy wl-clipboard wl-clipboard
+        check Tools opt grim grim grim grim
+        check Tools opt slurp slurp slurp slurp
+        check Tools opt wf-recorder wf-recorder wf-recorder wf-recorder
+        check Tools opt hyprpicker hyprpicker hyprpicker hyprpicker
+        check Tools opt night-light "hyprsunset|gammastep" gammastep hyprsunset
+        check Tools opt annotate "satty|swappy" swappy swappy
+        check Tools opt fastfetch fastfetch fastfetch fastfetch
+        check Tools opt hyprlock hyprlock hyprlock hyprlock
+    else
+        check Core core i3 i3 i3-wm i3-wm
+        check Core core picom picom picom picom
+        check Core core rofi rofi rofi rofi
+        check Core core notify-send notify-send libnotify-bin libnotify
+        check Core core feh feh feh feh
+        check Core core terminal "ghostty|alacritty" alacritty ghostty
+        check Core core xclip xclip xclip xclip
+        check Tools opt quickshell "qs|quickshell" quickshell quickshell
+        check Tools opt maim maim maim maim
+        check Tools opt slop slop slop slop
+        check Tools opt ffmpeg ffmpeg ffmpeg ffmpeg
+        check Tools opt redshift redshift redshift redshift
+        check Tools opt xcolor xcolor xcolor xcolor
+        check Tools opt annotate "satty|swappy" swappy swappy
+        check Tools opt fastfetch fastfetch fastfetch fastfetch
+    fi
+
+    local script missing=() total=${#CROISSANT_SCRIPTS[@]}
+    for script in "${CROISSANT_SCRIPTS[@]}"; do
+        have "$script" || [ -x "$SELF_DIR/$script" ] || [ -x "$HOME/.local/scripts/$script" ] \
+            || missing+=("${script#croissant-}")
+    done
+    if [ ${#missing[@]} -eq 0 ]; then
+        add ok opt Desktop scripts "$total of $total"
+    else
+        add miss opt Desktop scripts "missing: ${missing[*]}"
+    fi
+
+    # Running pieces only mean something inside a graphical session.
+    if [ -z "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then
+        SKIPPED=1
+        return
+    fi
+
+    local rc
+    if [ "$PROFILE" = arch-hyprland ]; then
+        if have hyprctl; then hyprctl version >/dev/null 2>&1 && rc=0 || rc=1; else rc=1; fi
+        running Running core hyprland "$rc"
+        proc_alive qs quickshell; rc=$?
+        [ "$rc" = 2 ] || running Running core quickshell "$rc"
+        proc_alive hyprpaper; rc=$?
+        [ "$rc" = 2 ] || running Running opt hyprpaper "$rc"
+    else
+        if have i3-msg; then i3-msg -t get_version >/dev/null 2>&1 && rc=0 || rc=1; else rc=1; fi
+        running Running core i3 "$rc"
+        proc_alive picom; rc=$?
+        [ "$rc" = 2 ] || running Running opt picom "$rc"
+        proc_alive qs quickshell; rc=$?
+        [ "$rc" = 2 ] || running Running opt quickshell "$rc"
+    fi
+    notify_daemon; rc=$?
+    [ "$rc" = 2 ] || running Running core notifications "$rc"
+}
+
+SKIPPED=0
+collect
+
+# --- aggregation ------------------------------------------------------------
+# Counts: ok, optional missing, core missing. Exit status 1 when core misses.
+OK=0 OPT_MISS=0 CORE_MISS=0
+for row in "${ROWS[@]}"; do
+    IFS='|' read -r status level _ _ _ <<<"$row"
+    if [ "$status" = ok ]; then OK=$((OK + 1))
+    elif [ "$level" = core ]; then CORE_MISS=$((CORE_MISS + 1))
+    else OPT_MISS=$((OPT_MISS + 1)); fi
+done
+
+if [ "$TSV" = 1 ]; then
+    for row in "${ROWS[@]}"; do
+        IFS='|' read -r status level group name detail <<<"$row"
+        printf '%s\t%s\t%s\t%s\t%s\n' "$status" "$level" "$group" "$name" "$detail"
+    done
+else
+    printf '\n%s▌%s %s%sSystem check%s %s· %s · %s%s\n' \
+        "$C_ACC" "$C_OFF" "$C_BOLD" "$C_TXT" "$C_OFF" "$C_DIM" "$PROFILE" "$SESSION_NAME" "$C_OFF"
+    group=
+    for row in "${ROWS[@]}"; do
+        IFS='|' read -r status level g name detail <<<"$row"
+        if [ "$g" != "$group" ]; then
+            group=$g
+            printf '\n  %s%s%s\n' "$C_DIM" "${g^^}" "$C_OFF"
+        fi
+        if [ "$status" = ok ]; then
+            printf '  %s✔%s %-14s %s%s%s\n' "$C_OK" "$C_OFF" "$name" "$C_DIM" "$detail" "$C_OFF"
+        elif [ "$level" = core ]; then
+            printf '  %s✘ %s%-14s%s %s%s%s\n' "$C_BAD" "$C_BOLD" "$name" "$C_OFF" "$C_DIM" "$detail" "$C_OFF"
+        else
+            printf '  %s✘%s %-14s %soptional · %s%s\n' "$C_BAD" "$C_OFF" "$name" "$C_DIM" "$detail" "$C_OFF"
+        fi
+    done
+    [ "$SKIPPED" != 1 ] || printf '\n  %sno graphical session, running checks skipped%s\n' "$C_DIM" "$C_OFF"
+    printf '\n  %s%d ok%s · %s%d optional missing%s · %s%d core missing%s\n\n' \
+        "$C_OK" "$OK" "$C_OFF" "$C_DIM" "$OPT_MISS" "$C_OFF" \
+        "$([ "$CORE_MISS" -gt 0 ] && echo "$C_BAD")" "$CORE_MISS" "$C_OFF"
+fi
+
+[ "$CORE_MISS" -eq 0 ]

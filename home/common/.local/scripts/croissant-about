@@ -1,0 +1,68 @@
+#!/bin/sh
+# croissant-about: the branded system summary (fastfetch, with a plain fallback).
+#
+#   croissant-about            print it
+#   croissant-about --dry-run  print the command that would run, change nothing
+#   croissant-about --help
+set -u
+
+config_home=${XDG_CONFIG_HOME:-$HOME/.config}
+dir=$config_home/fastfetch
+config=$dir/config.jsonc
+logo=$dir/croissant.txt
+
+usage() {
+    cat <<'USAGE'
+usage: croissant-about [--dry-run]
+
+Branded system summary: the Croissant logo and the facts that matter.
+Uses fastfetch when it is installed, plain os-release/uname output otherwise.
+USAGE
+}
+
+dry=0
+case "${1:-}" in
+    -h|--help) usage; exit 0 ;;
+    --dry-run) dry=1 ;;
+    '') ;;
+    *) usage >&2; exit 2 ;;
+esac
+
+if command -v fastfetch >/dev/null 2>&1; then
+    if [ -f "$config" ]; then
+        set -- fastfetch --config "$config"
+    else
+        set -- fastfetch
+    fi
+    if [ "$dry" = 1 ]; then
+        echo "$*"
+        exit 0
+    fi
+    exec "$@"
+fi
+
+[ "$dry" = 1 ] && { echo "plain fallback (fastfetch missing)"; exit 0; }
+
+# Fallback: the logo in the palette, then a few facts. fastfetch is only a
+# nicer renderer; nothing here depends on it.
+esc=$(printf '\033')
+if [ -f "$logo" ] && [ -z "${NO_COLOR:-}" ]; then
+    sed -e "s/\\\$1/${esc}[38;2;255;212;0m/g" \
+        -e "s/\\\$2/${esc}[38;2;255;225;77m/g" \
+        -e "s/\\\$3/${esc}[38;2;58;74;89m/g" \
+        -e "s/\$/${esc}[0m/" "$logo"
+fi
+
+os=
+if [ -r /etc/os-release ]; then
+    os=$(. /etc/os-release && printf '%s' "${PRETTY_NAME:-${NAME:-}}")
+fi
+printf '\n'
+printf '%s\n' "CROISSANT"
+printf '%-8s %s\n' OS "${os:-$(uname -s)}"
+printf '%-8s %s\n' KERNEL "$(uname -r)"
+printf '%-8s %s\n' UPTIME "$(uptime -p 2>/dev/null | sed 's/^up //')"
+printf '%-8s %s\n' SHELL "${SHELL##*/}"
+printf '%-8s %s\n' DESKTOP "${XDG_CURRENT_DESKTOP:-${DESKTOP_SESSION:-unknown}}"
+printf '\n'
+echo "fastfetch is not installed: install it for the full summary." >&2

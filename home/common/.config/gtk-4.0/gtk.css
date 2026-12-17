@@ -1,4 +1,4 @@
-@import url("../theme/endfield.css");
+@import url("../theme/croissant.css");
 
 /* libadwaita reads these at runtime, so redefining them is enough here. */
 
@@ -63,9 +63,9 @@
 entry,
 entry.search,
 searchbar entry,
-.nautilus-pathbar,
 .floating-bar {
     background-color: @bg-deep;
+    background-image: none;
     border-radius: 0;
     box-shadow: none;
 }
@@ -79,6 +79,8 @@ entry:focus-within {
  * triangle over simply keeps its corners. */
 row,
 button,
+windowcontrols button,
+.titlebutton,
 .nautilus-path-button,
 .navigation-sidebar > row,
 gridview > child,
@@ -106,15 +108,61 @@ button:active,
     box-shadow: inset 4px 0 0 @accent;
 }
 
-/* Primary takes the accent as a fill, secondary as a hairline. libadwaita
- * already fills `.suggested-action` from accent_bg_color, so only the other
- * half needs saying. */
+/* Primary takes the accent as a fill, secondary as a hairline. A hairline in
+ * the line colour rather than the accent: with an accent outline the cancel
+ * shouted as loudly as the confirm, which is the thing the pair must not do.
+ * Every state of the primary and the destructive one is restated, because
+ * libadwaita fills them from tokens that its own hover and active rules then
+ * shade, and the shade is not on this palette. */
 .dialog-action-area button:not(.suggested-action):not(.destructive-action),
 .response-area button:not(.suggested-action):not(.destructive-action),
 alertdialog button:not(.suggested-action):not(.destructive-action) {
-    border: 1px solid @accent;
+    border: 1px solid @line;
     color: @text-primary;
     background-color: @bg-raised;
+    background-image: none;
+}
+
+button.suggested-action,
+button.suggested-action:hover,
+button.suggested-action:active,
+button.suggested-action:focus {
+    background-color: @accent;
+    background-image: none;
+    color: @on-accent;
+    box-shadow: none;
+}
+
+button.destructive-action,
+button.destructive-action:hover,
+button.destructive-action:active,
+button.destructive-action:focus {
+    background-color: @danger;
+    background-image: none;
+    color: @on-accent;
+    box-shadow: none;
+}
+
+/* A dialog title is a label on a plate, not a headline: small caps, spaced out
+ * and muted, so the body below it is the thing read first. `.title-2` is what
+ * AdwAlertDialog and AdwMessageDialog give their heading; `.heading` covers
+ * dialogs that name it that way. */
+.alert .title-2,
+.alert .heading,
+alertdialog .title-2,
+messagedialog .title-2,
+messagedialog .heading {
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-caps: all-small-caps;
+    letter-spacing: 0.08em;
+    color: @text-muted;
+}
+
+.alert .body,
+alertdialog .body,
+messagedialog .body {
+    color: @text-primary;
 }
 
 /* The fill is the selection marker everywhere else, and it is unavailable
@@ -128,12 +176,136 @@ alertdialog button:not(.suggested-action):not(.destructive-action) {
  * where the cut cannot be had. */
 
 
+/* Scrollbar: a 4px hairline, not a rounded pill. Each axis names its own
+ * thickness so the slider keeps the length libadwaita gives it. */
 scrollbar slider {
     background-color: @line;
+    border-radius: 0;
+}
+
+scrollbar.vertical slider {
+    min-width: 4px;
+}
+
+scrollbar.horizontal slider {
+    min-height: 4px;
 }
 
 scrollbar slider:hover {
     background-color: @text-muted;
+}
+
+/* Switch: on is the accent, off is a raised plate with a hairline, so the
+ * state reads without the knob. DESIGN.md is explicit that the switch is the
+ * one pill in the language (the knob's travel is what makes it a switch), so
+ * the radius is left alone. */
+switch {
+    background-color: @bg-raised;
+    background-image: none;
+    border: 1px solid @line;
+    box-shadow: none;
+}
+
+switch:checked {
+    background-color: @accent;
+    border-color: @accent;
+}
+
+switch slider {
+    background-color: @text-muted;
+    background-image: none;
+    border: none;
+    box-shadow: none;
+}
+
+switch:checked slider {
+    background-color: @on-accent;
+}
+
+/* Scale: a thin trough that sinks, an accent fill for the value, a square
+ * handle. */
+scale trough {
+    background-color: @bg-deep;
+    background-image: none;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+scale highlight {
+    background-color: @accent;
+    border-radius: 0;
+}
+
+scale slider {
+    background-color: @text-secondary;
+    background-image: none;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+scale slider:hover {
+    background-color: @text-primary;
+}
+
+/* Tooltip: a plate, not a bubble. `.background` is matched by the ground rule
+ * further down, and that rule is a class selector, so the tooltip has to name
+ * it too or the window grid is painted behind the text. */
+tooltip,
+tooltip.background,
+tooltip > *,
+tooltip.background > * {
+    background-color: @bg-raised;
+    background-image: none;
+    color: @text-primary;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+tooltip.background {
+    border: 1px solid @line;
+}
+
+tooltip > *,
+tooltip.background > * {
+    border: none;
+}
+
+/* Window controls are plates like every other button here: libadwaita draws
+ * them as discs, and the close button as the most round of them. Hover raises
+ * the surface; close answers in the danger colour as text, so it warns without
+ * filling. */
+windowcontrols button,
+.titlebutton,
+headerbar button {
+    border-radius: 0;
+    background-image: none;
+}
+
+windowcontrols button,
+.titlebutton {
+    background-color: transparent;
+    box-shadow: none;
+    color: @text-secondary;
+}
+
+windowcontrols button:hover,
+.titlebutton:hover,
+headerbar button:hover {
+    background-color: @bg-raised;
+    color: @text-primary;
+    box-shadow: none;
+}
+
+windowcontrols button:active,
+.titlebutton:active {
+    background-color: @bg-raised;
+    box-shadow: inset 4px 0 0 @accent;
+}
+
+windowcontrols button.close:hover,
+.titlebutton.close:hover {
+    color: @danger;
 }
 
 /* Where selection is the only channel a row has, it takes the accent as a
@@ -142,10 +314,12 @@ scrollbar slider:hover {
  * where focus needs the fill for itself, which is not the case here: one step
  * of surface under a hatch was reading as noise rather than as a selection.
  *
- * The sidebar is a flat known ground, so the cut corners can be painted. */
+ * This is the only place the hatch survives on a GTK surface. It means "the
+ * chosen one" and carries dark text on an accent fill, where the texture is
+ * the plate's own material; everywhere else the hatch would sit behind text
+ * the user has to read, so texture is left to the window ground. */
 .navigation-sidebar > row:selected,
-.navigation-sidebar > row:selected:hover,
-listview > row:selected {
+.navigation-sidebar > row:selected:hover {
     border-radius: 0;
     background-color: @accent;
     color: @on-accent;
@@ -172,13 +346,16 @@ listview > row:selected {
  * folder icon is itself the accent, so a yellow plate behind one erases the
  * thing being selected. There, selection takes the border and an accent label
  * — same signal, a shape that does not collide with its own content. Stated
- * after the banner so it wins on the rows both rules match.
+ * after the banner so it wins on the rows both rules match. Every list view
+ * takes it, not only Nautilus's: the banner is the sidebar's alone.
  *
  * No corner cut: GTK draws an outline as a closed rectangle, so a painted
  * notch behind it is traced over and never reads. */
 gridview > child:selected,
 gridview > child:selected:focus,
 gridview > child:selected:hover,
+listview > row:selected,
+listview > row:selected:hover,
 columnview listview > row:selected,
 .nautilus-list-view listview > row:selected {
     background-color: @bg-raised;
@@ -207,11 +384,16 @@ window > contents,
             rgba(0, 0, 0, 0) 1px, rgba(0, 0, 0, 0) 4.5px);
 }
 
+/* Texture lives on the ground and nowhere else. The hatch that used to sit on
+ * the floating bar, the popovers and the pathbar was laid behind text, and a
+ * label over a 13% stripe is what made those surfaces tiring to read. They are
+ * flat plates now; the grid above is the only material, and it is faint enough
+ * to sit under anything. Dialog sheets match `.background` as well, so they
+ * opt out for the same reason. */
 .floating-bar,
-popover.background > contents {
-    background-image: repeating-linear-gradient(135deg,
-        rgba(232, 237, 241, 0.13) 0px, rgba(232, 237, 241, 0.13) 1px,
-        rgba(0, 0, 0, 0) 1px, rgba(0, 0, 0, 0) 3.2px);
+dialog-host .background,
+dialog-host .alert {
+    background-image: none;
 }
 
 /* A popover is two nodes: `> contents` is the menu, and the outer
@@ -239,33 +421,162 @@ window.csd,
 }
 
 popover.background > contents {
-    border: 1px solid @line;
-}
-
-/* A menu row has to stay legible over the hatch it sits on, so the hatch stops
- * at the row: a highlighted item paints its own flat plate. */
-popover.background > contents modelbutton:hover,
-popover.background > contents row:hover {
-    background-image: none;
     background-color: @bg-raised;
+    background-image: none;
+    border: 1px solid @line;
+    box-shadow: none;
 }
 
-/* GTK4 CSS has no clip-path, so the corner cuts are painted rather than
- * clipped: a ground-coloured triangle in each corner, over the hatch. The
- * triangle only joins where the ground is flat and known, which is why this
- * is the pathbar and not every plate. The source cuts 4-6px at 45 degrees,
- * and only on some corners. */
-.nautilus-pathbar {
+/* A menu row is a flat strip; the highlight is the step above the plate plus a
+ * 4px accent rail on the leading edge, so the row under the cursor or the
+ * keyboard is unmistakable without a fill that would fight the file icons.
+ * The generic `row:hover` underline above is overridden here because a rail
+ * and an underline on the same row would be two signals for one state. */
+popover.background > contents modelbutton,
+popover.background > contents row {
     border-radius: 0;
-    background-image:
-        linear-gradient(to bottom right, @bg-panel 0, @bg-panel 5px, rgba(0,0,0,0) 5px),
-        linear-gradient(to bottom left,  @bg-panel 0, @bg-panel 5px, rgba(0,0,0,0) 5px),
-        linear-gradient(to top right,    @bg-panel 0, @bg-panel 5px, rgba(0,0,0,0) 5px),
-        linear-gradient(to top left,     @bg-panel 0, @bg-panel 5px, rgba(0,0,0,0) 5px),
-        repeating-linear-gradient(135deg,
-            rgba(232, 237, 241, 0.13) 0px, rgba(232, 237, 241, 0.13) 1px,
-            rgba(0, 0, 0, 0) 1px, rgba(0, 0, 0, 0) 3.2px);
-    background-size: 7px 7px, 7px 7px, 7px 7px, 7px 7px, auto;
-    background-position: top left, top right, bottom left, bottom right, 0 0;
-    background-repeat: no-repeat, no-repeat, no-repeat, no-repeat, repeat;
+    background-image: none;
+}
+
+popover.background > contents modelbutton:hover,
+popover.background > contents modelbutton:focus,
+popover.background > contents modelbutton:focus-visible,
+popover.background > contents row:hover,
+popover.background > contents row:focus {
+    background-image: none;
+    background-color: alpha(@text-primary, 0.08);
+    color: @text-primary;
+    box-shadow: inset 4px 0 0 @accent;
+}
+
+/* Shortcuts are data, not copy: muted, small and monospaced so a column of
+ * them lines up on the right. `.dim-label` is what libadwaita puts on the
+ * secondary text of a menu row; it is dimmed by opacity, so that is reset or
+ * the muted colour would be dimmed twice. */
+popover.background > contents label.accelerator,
+popover.background > contents modelbutton label.dim-label,
+popover.background > contents .accelerator {
+    font-family: "NotoMono Nerd Font", monospace;
+    font-size: 11px;
+    color: @text-muted;
+    opacity: 1;
+    margin-left: 24px;
+}
+
+popover.background > contents separator {
+    background-color: @line;
+    min-height: 1px;
+    margin: 4px 0;
+}
+
+popover.background > contents modelbutton arrow,
+popover.background > contents modelbutton image {
+    color: @text-muted;
+}
+
+/* Path bar: a line of text, not a control. The well, the pill and the painted
+ * corner triangles it used to need are gone together; each segment is plain
+ * text, earlier ones muted, the current one primary with a 2px accent
+ * underline (the accent's "where you are" job).
+ *
+ * The separator is a chevron painted into the trailing padding of every
+ * segment but the current one. CSS cannot generate text and the widget's own
+ * separator node is not stable across Nautilus versions, so the node is
+ * hidden where it is a separator and the glyph is a data-URI SVG. The chevron
+ * sits in the padding, not behind a label, so it is not texture under text. */
+.nautilus-pathbar {
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+.nautilus-pathbar separator {
+    min-width: 0;
+    opacity: 0;
+}
+
+.nautilus-pathbar > image,
+.nautilus-pathbar > label,
+.nautilus-pathbar .dim-label,
+.nautilus-pathbar separator,
+.nautilus-pathbar .path-separator,
+.nautilus-pathbar .slash {
+    color: transparent;
+    font-size: 0;
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    opacity: 0;
+}
+
+/* The hiding above also reaches the labels inside the segment buttons, which
+ * carry the same `.dim-label` class as the slash does. Give them back. */
+.nautilus-pathbar button label,
+.nautilus-pathbar button image,
+.nautilus-pathbar button .dim-label {
+    color: inherit;
+    font-size: 14px;
+    min-width: 0;
+    min-height: 0;
+    opacity: 1;
+}
+
+.nautilus-path-button,
+.nautilus-pathbar button {
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    color: @text-muted;
+    font-weight: 400;
+}
+
+.nautilus-path-button:not(.current-dir):not(:checked) {
+    padding-right: 20px;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16'><path d='M6 4l4 4-4 4' fill='none' stroke='%238A99A6' stroke-width='1.4'/></svg>");
+    background-repeat: no-repeat;
+    background-position: right center;
+    background-size: 16px 16px;
+}
+
+/* Hover is the raised fill and primary text, and nothing else: the neutral
+ * underline the other buttons use would sit next to the current segment's
+ * accent one and read as two states. */
+.nautilus-path-button:hover,
+.nautilus-pathbar button:hover {
+    background-color: @bg-raised;
+    color: @text-primary;
+    box-shadow: none;
+}
+
+.nautilus-path-button.current-dir,
+.nautilus-path-button:checked,
+.nautilus-path-button.current-dir:hover,
+.nautilus-path-button:checked:hover {
+    background-image: none;
+    color: @text-primary;
+    font-weight: 500;
+    box-shadow: none;
+}
+
+/* The rule sits under the name, not under the whole stretched button. */
+.nautilus-path-button.current-dir label,
+.nautilus-path-button:checked label {
+    box-shadow: inset 0 -2px 0 @accent;
+}
+
+/* libadwaita dialogs live inside their window: the sheet has its own radius,
+ * and the scrim that dims the window behind it is a light slate by default.
+ * Both break the language (square plates over a dark ground). */
+dimming {
+    background-color: alpha(@bg-deep, 0.72);
+}
+
+dialog-host *,
+dialog-host > * {
+    border-radius: 0;
 }

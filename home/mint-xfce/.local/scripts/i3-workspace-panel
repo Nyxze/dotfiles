@@ -96,25 +96,32 @@ class PanelSettings:
     OUTPUT = "/panels/panel-1/output-name"
     POSITION = "/panels/panel-1/position"
     STRUTS = "/panels/panel-1/enable-struts"
+    SIZE = "/panels/panel-1/size"
     STYLE = "/panels/panel-1/background-style"
     RGBA = "/panels/panel-1/background-rgba"
-    WALLPAPER_RGBA = (11 / 255, 17 / 255, 24 / 255, 1)
+    # Transparent: the plates behind the tray paint the ground, picom composites it.
+    WALLPAPER_RGBA = (11 / 255, 17 / 255, 24 / 255, 0)
 
     def __init__(self):
         state = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
         state = state / "dotfiles"
         state.mkdir(parents=True, exist_ok=True)
         self.state_path = state / "i3-workspace-panel.json"
-        recovered = os.path.exists(self.state_path)
-        if recovered:
-            with open(self.state_path, encoding="utf-8") as saved:
-                original = json.load(saved)
+        try:
+            original = json.loads(self.state_path.read_text(encoding="utf-8"))
             self.original_style = original["style"]
             self.original_rgba = original["rgba"]
-            self.original_placement = original.get("placement", {
-                self.OUTPUT: None, self.POSITION: "p=10;x=0;y=0", self.STRUTS: True,
-            })
-        else:
+            self.original_placement = original["placement"]
+            self.original_placement.setdefault(self.SIZE, self.read_size())
+            recovered = True
+        except FileNotFoundError:
+            recovered = False
+        except (ValueError, KeyError, TypeError):
+            self.state_path.replace(self.state_path.with_suffix(".invalid"))
+            print("i3-workspace-panel: saved panel settings were unreadable", file=sys.stderr)
+            recovered = False
+
+        if not recovered:
             original_style = xfconf_read(self.STYLE)
             self.original_style = int(original_style) if original_style is not None else None
             self.original_rgba = self.parse_rgba(xfconf_read(self.RGBA))
@@ -122,13 +129,21 @@ class PanelSettings:
             self.original_placement = {
                 self.OUTPUT: xfconf_read(self.OUTPUT),
                 self.POSITION: xfconf_read(self.POSITION),
+                self.SIZE: self.read_size(),
                 self.STRUTS: None if struts is None else struts == "true",
             }
             pending = self.state_path.with_suffix(".tmp")
             with open(pending, "w", encoding="utf-8") as saved:
                 json.dump({"style": self.original_style, "rgba": self.original_rgba,
                            "placement": self.original_placement}, saved)
+                saved.flush()
+                os.fsync(saved.fileno())
             os.replace(pending, self.state_path)
+            directory = os.open(state, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
         self.placement = None
         current_rgba = self.parse_rgba(xfconf_read(self.RGBA))
         self.active = (recovered and xfconf_read(self.STYLE) == "1"
@@ -160,13 +175,18 @@ class PanelSettings:
             args.extend(["-t", "double", "-s", str(value)])
         subprocess.run(args, check=True)
 
-    def place(self, output):
-        if self.placement == output:
+    def read_size(self):
+        size = xfconf_read(self.SIZE)
+        return int(size) if size is not None else None
+
+    def place(self, output, native):
+        if self.placement == (output, native):
             return
         xfconf(self.OUTPUT, output)
         xfconf(self.POSITION, "p=6;x=0;y=0")
         xfconf(self.STRUTS, True)
-        self.placement = output
+        xfconf(self.SIZE, self.original_placement[self.SIZE] if native else 32)
+        self.placement = (output, native)
 
     def update(self, native):
         if self.active == (not native):
@@ -320,8 +340,9 @@ def main():
                 focused = next((workspace for workspace in workspaces if workspace["focused"]), None)
                 output = next((output for output in i3_state("get_outputs")
                                if focused and output["active"] and output["name"] == focused["output"]), None)
+                numbered = focused and 1 <= focused["num"] <= 5
                 if output:
-                    settings.place(output["name"])
+                    settings.place(output["name"], native=not numbered)
 
                 state = None
                 current = panel_window()
@@ -333,12 +354,13 @@ def main():
                     container = parent
                     rect = output["rect"] if output else None
                     left = None
-                    if focused and 1 <= focused["num"] <= 5 and rect:
+                    if numbered and rect:
                         if (x, y, width) == (rect["x"], rect["y"], rect["width"]):
                             left = tray_start(window, tray_plugin_window())
                     if left is not None and 0 < left < width:
                         clip = (left, 0, width - left, height)
                         state = {"focused": focused["num"], "x": x, "y": y,
+                                 "width": width, "tray": left,
                                  "urgent": [ws["num"] for ws in workspaces if ws["urgent"]]}
                         if buttons is None or buttons.poll() is not None:
                             buttons = subprocess.Popen(
@@ -355,6 +377,14 @@ def main():
                     x11.XSync(display, 0)
                 else:
                     ensure_native_panel()
+                # The strip also draws the companion on the other screen, so it
+                # runs even while the native panel is shown on workspace 0.
+                if buttons is None or buttons.poll() is not None:
+                    buttons = subprocess.Popen(
+                        [Path(__file__).with_name("i3-workspace-buttons")],
+                        stdin=subprocess.PIPE, text=True,
+                    )
+                    last_state = object()
                 if buttons is not None and state != last_state:
                     try:
                         print(json.dumps(state), file=buttons.stdin, flush=True)

@@ -1,0 +1,239 @@
+#!/usr/bin/env bash
+# croissant-update: confirm, update the system (apt or pacman), summarise. Never reboots.
+set -uo pipefail
+
+usage() {
+    cat <<'USAGE'
+Usage: croissant-update [OPTIONS]
+
+Shows how many updates are pending, asks y/N on the terminal, runs the update
+and prints a one-line summary with whether a reboot is needed.
+
+  Linux Mint / Ubuntu / Debian   sudo apt update && sudo apt full-upgrade
+  Arch                           sudo pacman -Syu   (then yay or paru -Sua if installed)
+  also                           flatpak update and sudo snap refresh, if installed
+
+Options:
+  --check      print the pending count and exit
+  --yes        skip the y/N question
+  --hold       wait for Enter before exiting (for a terminal opened by the menu;
+               also set by CROISSANT_HOLD=1)
+  --dry-run    print what would run, change nothing
+  -h, --help   show this help
+
+Never reboots. Honours NO_COLOR.
+USAGE
+}
+
+CHECK=0
+YES=0
+HOLD=${CROISSANT_HOLD:-0}
+DRY=0
+
+while [ $# -gt 0 ]; do
+    case $1 in
+        --check) CHECK=1 ;;
+        --yes|-y) YES=1 ;;
+        --hold) HOLD=1 ;;
+        --dry-run) DRY=1 ;;
+        -h|--help) usage; exit 0 ;;
+        *) echo "croissant-update: unknown argument '$1'" >&2; usage >&2; exit 2 ;;
+    esac
+    shift
+done
+
+# CROISSANT_ROOT prefixes the system files read below; tests point it at a fixture.
+ROOT=${CROISSANT_ROOT:-}
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# --- colour (Croissant palette, truecolor) ----------------------------------
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+    C_ACC=$'\e[38;2;255;212;0m'  C_OK=$'\e[38;2;139;211;46m'  C_BAD=$'\e[38;2;255;107;69m'
+    C_DIM=$'\e[38;2;138;153;166m' C_TXT=$'\e[38;2;232;237;241m' C_OFF=$'\e[0m'  C_BOLD=$'\e[1m'
+else
+    C_ACC= C_OK= C_BAD= C_DIM= C_TXT= C_OFF= C_BOLD=
+fi
+
+say()  { printf '%s\n' "$*"; }
+head_() { printf '\n%s%s%s %s%s%s\n' "$C_ACC" "▌" "$C_OFF" "$C_BOLD$C_TXT" "$1" "$C_OFF"; }
+ok()   { printf '%s✔%s %s\n' "$C_OK" "$C_OFF" "$*"; }
+bad()  { printf '%s✘%s %s\n' "$C_BAD" "$C_OFF" "$*"; }
+dim()  { printf '%s%s%s\n' "$C_DIM" "$*" "$C_OFF"; }
+
+# A controlling terminal that can really be opened (the device node alone is
+# readable even in a session with none).
+have_tty() { (exec </dev/tty) 2>/dev/null; }
+
+hold() {
+    [ "$HOLD" = 1 ] && have_tty || return 0
+    printf '%sPress Enter to close%s ' "$C_DIM" "$C_OFF"
+    read -r _ </dev/tty || true
+}
+trap hold EXIT
+
+# --- system detection -------------------------------------------------------
+# Prints "arch", "debian" or "unknown", from ID / ID_LIKE of os-release.
+detect_family() {
+    local id= like= line
+    if [ -r "$ROOT/etc/os-release" ]; then
+        while IFS= read -r line; do
+            case $line in
+                ID=*) id=${line#ID=} ;;
+                ID_LIKE=*) like=${line#ID_LIKE=} ;;
+            esac
+        done < "$ROOT/etc/os-release"
+    fi
+    id=${id//\"/}; like=${like//\"/}
+    case " $id $like " in
+        *" arch "*|*" manjaro "*|*" endeavouros "*|*" cachyos "*) echo arch ;;
+        *" debian "*|*" ubuntu "*|*" linuxmint "*) echo debian ;;
+        *) echo unknown ;;
+    esac
+}
+
+# Prints a number: pending updates known to the package manager.
+count_lines() { grep -c . || true; }
+
+count_pending() { # count_pending FAMILY
+    case $1 in
+        arch)
+            if have checkupdates; then checkupdates 2>/dev/null | count_lines
+            else pacman -Qu 2>/dev/null | count_lines; fi ;;
+        debian)
+            apt-get -s -o Debug::NoLocking=1 dist-upgrade 2>/dev/null | grep -c '^Inst ' || true ;;
+    esac
+}
+
+count_aur() {
+    if have yay; then yay -Qua 2>/dev/null | count_lines
+    elif have paru; then paru -Qua 2>/dev/null | count_lines
+    else echo 0; fi
+}
+
+count_flatpak() {
+    have flatpak || { echo 0; return; }
+    timeout 20 flatpak remote-ls --updates 2>/dev/null | count_lines
+}
+
+count_snap() {
+    have snap || { echo 0; return; }
+    timeout 20 snap refresh --list 2>/dev/null | tail -n +2 | count_lines
+}
+
+reboot_required() { # reboot_required FAMILY -> exit 0 when a reboot is needed
+    [ -e "$ROOT/var/run/reboot-required" ] && return 0
+    if [ "$1" = arch ]; then
+        # pacman removes the old kernel's modules, so their absence means the
+        # running kernel is not the installed one.
+        local running
+        running=$(uname -r)
+        [ -d "$ROOT/usr/lib/modules" ] && [ ! -d "$ROOT/usr/lib/modules/$running" ] && return 0
+    fi
+    return 1
+}
+
+# --- steps ------------------------------------------------------------------
+STEPS=()   # "label|command"
+build_steps() { # build_steps FAMILY
+    case $1 in
+        arch)
+            STEPS+=("System|sudo pacman -Syu")
+            if have yay; then STEPS+=("AUR|yay -Sua")
+            elif have paru; then STEPS+=("AUR|paru -Sua"); fi ;;
+        debian)
+            STEPS+=("System|sudo apt update && sudo apt full-upgrade") ;;
+    esac
+    have flatpak && STEPS+=("Flatpak|flatpak update")
+    have snap && STEPS+=("Snap|sudo snap refresh")
+    return 0
+}
+
+# Returns 0 to go ahead, 1 when declined, 2 when there is nobody to ask.
+confirm() {
+    local reply
+    [ "$YES" = 1 ] && return 0
+    if ! have_tty; then
+        bad "No terminal to ask on; rerun with --yes"
+        return 2
+    fi
+    printf '%sUpdate now?%s %s[y/N]%s ' "$C_TXT" "$C_OFF" "$C_DIM" "$C_OFF"
+    read -r reply </dev/tty || return 1
+    case $reply in y|Y|yes|YES) return 0 ;; *) return 1 ;; esac
+}
+
+main() {
+    local family pending aur flat snapn total label cmd step failed=0 reboot=no
+
+    family=$(detect_family)
+    if [ "$family" = unknown ]; then
+        bad "Unsupported system (needs Arch or Debian/Ubuntu/Mint)"
+        return 1
+    fi
+
+    [ "$CHECK" = 1 ] || head_ "Update"
+    pending=$(count_pending "$family"); pending=${pending:-0}
+    aur=0 flat=0 snapn=0
+    if [ "$family" = arch ]; then aur=$(count_aur); fi
+    flat=$(count_flatpak)
+    snapn=$(count_snap)
+    total=$((pending + aur + flat + snapn))
+
+    if [ "$CHECK" = 1 ]; then
+        echo "$total"
+        return 0
+    fi
+
+    say "  ${C_TXT}System${C_OFF}   ${C_ACC}${pending}${C_OFF} pending"
+    [ "$aur" -eq 0 ] || say "  ${C_TXT}AUR${C_OFF}      ${C_ACC}${aur}${C_OFF} pending"
+    [ "$flat" -eq 0 ] || say "  ${C_TXT}Flatpak${C_OFF}  ${C_ACC}${flat}${C_OFF} pending"
+    [ "$snapn" -eq 0 ] || say "  ${C_TXT}Snap${C_OFF}     ${C_ACC}${snapn}${C_OFF} pending"
+    [ "$family" != debian ] || dim "  counted from the last apt refresh"
+
+    build_steps "$family"
+    if [ "$DRY" = 1 ]; then
+        say "family=$family"
+        say "pending=$total"
+        for step in "${STEPS[@]}"; do say "+ ${step#*|}"; done
+        reboot_required "$family" && say "reboot=required" || say "reboot=no"
+        return 0
+    fi
+
+    say
+    confirm
+    case $? in
+        0) ;;
+        2) return 1 ;;
+        *) dim "Cancelled."; return 0 ;;
+    esac
+
+    for step in "${STEPS[@]}"; do
+        label=${step%%|*}
+        cmd=${step#*|}
+        head_ "$label"
+        dim "$ $cmd"
+        if ! bash -c "$cmd"; then
+            bad "$label update failed"
+            failed=1
+            break
+        fi
+    done
+
+    say
+    reboot_required "$family" && reboot=required
+    if [ "$failed" = 1 ]; then
+        bad "Update failed; nothing was rebooted"
+        return 1
+    fi
+    if [ "$reboot" = required ]; then
+        ok "Updated ${total} packages ${C_DIM}·${C_OFF} ${C_ACC}reboot required${C_OFF}"
+    else
+        ok "Updated ${total} packages ${C_DIM}·${C_OFF} no reboot needed"
+    fi
+    have notify-send && notify-send -a System -u low \
+        -h string:x-canonical-private-synchronous:croissant-update \
+        "Update" "$([ "$reboot" = required ] && echo 'Done, reboot required' || echo 'Done')" || true
+    return 0
+}
+
+main

@@ -1,63 +1,51 @@
 #!/bin/bash
+# Render the black hole scene used by the lock screen and the greeter.
+#
+#   ./scripts/build-blackhole.sh [--still-only]
+#   ./scripts/build-blackhole.sh --wallpaper PATH [--still-only]
+#
+# Blender bakes the gas of the accretion disc, scripts/blackhole/bh.c bends the
+# light through it and writes the frames, ffmpeg encodes a seamless loop. The
+# output goes to ~/.config/theme/scenes/ (blackhole.mp4 and blackhole.jpg); both
+# are generated, never committed. The render is heavy: it runs niced on half
+# of the cores, about half an hour for the loop and seconds for the still.
 set -euo pipefail
 
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-src="$root/scripts/blackhole"
-wallpaper="$root/home/common/.config/theme/blackhole-bar-3440x1440.png"
-out="${CROISSANT_SCENES_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/theme/scenes}"
-still_only=false
-
-usage() {
-    echo "Usage: $0 [--wallpaper PATH] [--still-only]"
-}
-
-while (( $# )); do
-    case "$1" in
-        --wallpaper)
-            (( $# >= 2 )) || { usage >&2; exit 2; }
-            wallpaper=$2
-            shift
-            ;;
-        --still-only) still_only=true ;;
-        -h|--help) usage; exit 0 ;;
-        *) usage >&2; exit 2 ;;
-    esac
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SRC="$ROOT/scripts/blackhole"
+if [[ ${1-} == --wallpaper ]]; then
     shift
+    exec "$SRC/build-closeup.sh" "$@"
+fi
+OUT="${CROISSANT_SCENES_DIR:-$HOME/.config/theme/scenes}"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+mkdir -p "$OUT"
+
+for tool in gcc blender ffmpeg python3; do
+    command -v "$tool" >/dev/null || { echo "✗ $tool is required" >&2; exit 1; }
 done
-mkdir -p "$out"
-work="$(mktemp -d "$out/.blackhole.XXXXXXXX")"
-cleanup() {
-    for name in master.png blackhole-closeup.jpg blackhole-closeup.mp4 blackhole-closeup.source; do
-        if [ -f "$work/$name" ]; then unlink "$work/$name"; fi
-    done
-    rmdir "$work"
-}
-trap cleanup EXIT
-export OPENBLAS_NUM_THREADS=1
-export OMP_NUM_THREADS=1
 
-nice -n 10 python3 "$src/motion.py" crop "$wallpaper" "$work/master.png"
-python3 - "$work/master.png" "$work/blackhole-closeup.jpg" <<'PY'
-import sys
-from PIL import Image
+GAS=4096
+SEED=23
+THREADS=$(( $(nproc) / 2 )); [ "$THREADS" -ge 1 ] || THREADS=1
 
-with Image.open(sys.argv[1]) as master:
-    master.save(sys.argv[2], quality=96, subsampling=0, optimize=True)
-PY
+echo "→ baking the gas with Blender"
+nice -n 10 blender -b -P "$SRC/gas.py" -- "$WORK/gas.f32" "$GAS" "$SEED" >/dev/null 2>&1
+python3 "$SRC/gas-to-f32.py" "$WORK/gas.f32.png" "$WORK/gas.f32" >/dev/null
 
-if ! "$still_only"; then
-    nice -n 10 python3 "$src/motion.py" stream "$work/master.png" |
-        nice -n 10 ffmpeg -v error -filter_threads 2 -f rawvideo -pixel_format rgb24 \
-            -video_size 2064x864 -framerate 20 -i - -an \
-            -vf scale=in_range=full:out_range=tv:out_color_matrix=bt709 \
-            -c:v libx264 -threads 4 -preset medium -qp 11 -g 720 -bf 0 \
-            -x264-params ipratio=1:aq-mode=0:mbtree=0:scenecut=0 \
-            -pix_fmt yuv420p -color_range tv -colorspace bt709 -color_trc bt709 \
-            -color_primaries bt709 -movflags +faststart "$work/blackhole-closeup.mp4"
-    mv -f "$work/blackhole-closeup.mp4" "$out/"
-fi
-mv -f "$work/blackhole-closeup.jpg" "$out/"
-if ! "$still_only"; then
-    printf '%s\n' "${wallpaper##*/}" > "$work/blackhole-closeup.source"
-    mv -f "$work/blackhole-closeup.source" "$out/"
-fi
+echo "→ compiling the renderer"
+gcc -O3 -march=native -fopenmp -o "$WORK/bh" "$SRC/bh.c" -lm
+
+echo "→ rendering the still (3440x1440)"
+OMP_NUM_THREADS="$THREADS" BH_N0=4 nice -n 10 "$WORK/bh" 3440 1440 1 20 24 3 0 "$WORK/gas.f32" "$GAS" 2>/dev/null > "$WORK/still.rgb"
+ffmpeg -loglevel error -y -f rawvideo -pix_fmt rgb24 -s 3440x1440 -i "$WORK/still.rgb" -frames:v 1 -q:v 2 "$OUT/blackhole.jpg"
+echo "✓ $OUT/blackhole.jpg"
+
+[ "${1-}" = "--still-only" ] && exit 0
+
+echo "→ rendering the loop (2048x858, 20 fps, 24 s)"
+OMP_NUM_THREADS="$THREADS" BH_N0=4 nice -n 10 "$WORK/bh" 2048 858 480 20 24 2 0 "$WORK/gas.f32" "$GAS" 2>/dev/null |
+    ffmpeg -loglevel error -y -f rawvideo -pix_fmt rgb24 -s 2048x858 -r 20 -i - \
+        -c:v libx264 -preset slow -crf 20 -pix_fmt yuv420p -movflags +faststart "$OUT/blackhole.mp4"
+echo "✓ $OUT/blackhole.mp4"

@@ -11,8 +11,7 @@ from PIL import Image, ImageFilter
 
 SIZE = (3440, 1440)
 VIDEO_SIZE = (2064, 864)
-FPS, SECONDS = 20, 36
-REFERENCE_SECONDS, PACE = 24, 1.35
+FPS, SECONDS = 20, 24
 PRESET = Path(__file__).resolve().parents[2] / "home/common/.config/theme/blackhole-camera.json"
 
 
@@ -89,7 +88,7 @@ def orbit_samples(detail, x, y, orbit, phase):
     return sample(detail, x + cosine * dx - sine * tx, y + cosine * dy - sine * ty)
 
 
-def stream(plate):
+def stream(plate, duration=SECONDS, pace=1.0):
     with Image.open(plate) as closeup:
         frame = closeup.convert("RGB").resize(VIDEO_SIZE, Image.Resampling.LANCZOS)
     still = np.asarray(frame)
@@ -110,7 +109,7 @@ def stream(plate):
     strength = 0.16 * np.minimum(broad, 78) * visible_gas
     brightness_cos = strength * np.cos(phase_map) * (far[0] + near[0])
     brightness_sin = strength * np.sin(phase_map) * (far[0] - near[0])
-    angular_travel = PACE * SECONDS / REFERENCE_SECONDS
+    angular_travel = pace * duration / SECONDS
 
     passes = []
     for mask, speed, orbit in (far, near):
@@ -119,7 +118,7 @@ def stream(plate):
         passes.append((active, x[active], y[active], weight[active], speed[active] * angular_travel,
                        tuple(channel[active] for channel in orbit), structure[active]))
 
-    total_frames = FPS * SECONDS
+    total_frames = FPS * duration
     for index in range(total_frames):
         if index == 0:
             sys.stdout.buffer.write(still.tobytes())

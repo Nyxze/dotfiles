@@ -1,3 +1,3 @@
 return {
-    colors = require("../theme/endfield"),
+    colors = require("../theme/croissant"),
 }

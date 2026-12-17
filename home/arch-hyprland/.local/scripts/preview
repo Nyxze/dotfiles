@@ -4,7 +4,7 @@
 #
 #   preview -o shot.png -- nautilus --new-window ~/stuff
 #   preview -c org.gnome.Nautilus -o shot.png -- nautilus --new-window ~
-#   preview -o panel.png -- qs -c endfield ipc call sidebar toggle
+#   preview -o panel.png -- qs -c croissant ipc call sidebar toggle
 #
 # Without -c the command is run with the off-screen output focused and whatever
 # lands there is captured. With -c the named window is hunted down and moved

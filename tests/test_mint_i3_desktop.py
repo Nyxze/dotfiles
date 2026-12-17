@@ -87,6 +87,22 @@ class I3DesktopTests(unittest.TestCase):
         workspace["floating_nodes"] = [tile]
         self.assertIsNone(self.desktop.tiling_command(workspace))
 
+    def test_lists_windows_in_tree_order_including_floating_ones(self):
+        first = node("con", id=1, window=10)
+        second = node("con", id=2, window=11)
+        floating = node("floating_con", id=3, window=12)
+        container = node("con", id=9, nodes=[second])
+        workspace = node("workspace", num=2, nodes=[first, container], floating_nodes=[floating])
+        found = self.desktop.windows_of(workspace)
+        self.assertEqual([client["id"] for client in found], [1, 2, 3])
+
+    def test_finds_a_workspace_by_number_below_the_outputs(self):
+        wanted = node("workspace", num=3)
+        root = node("root", nodes=[node("output", nodes=[node("con", nodes=[
+            node("workspace", num=1), wanted])])])
+        self.assertIs(self.desktop.workspace_node(root, 3), wanted)
+        self.assertIsNone(self.desktop.workspace_node(root, 5))
+
 
 if __name__ == "__main__":
     unittest.main()

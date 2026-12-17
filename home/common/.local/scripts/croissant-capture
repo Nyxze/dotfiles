@@ -1,0 +1,288 @@
+#!/usr/bin/env bash
+# croissant-capture: screenshot to file + clipboard, X11 and Wayland.
+set -euo pipefail
+
+NAME=croissant-capture
+ACCENT_RGBA=1,0.831,0,1     # slop wants 0-1 floats; #FFD400
+ACCENT_HEX=FFD400
+
+usage() {
+    cat <<'EOF'
+Usage: croissant-capture [MODE] [OPTIONS]
+
+Take a screenshot, copy it to the clipboard and save it as
+~/Pictures/Screenshots/YYYY-MM-DD_HH-MM-SS.png.
+
+Modes:
+  region    drag a rectangle (default)
+  window    the focused window
+  screen    the focused monitor
+
+Options:
+  --no-save    clipboard only, write no file
+  --annotate   open satty (or swappy) on the result before finishing
+  --dry-run    print what would run, change nothing
+  -h, --help   show this help
+
+Tools: X11 maim, slop, xclip. Wayland grim, slurp (or slop), wl-copy.
+Window and monitor lookup use i3-msg (X11) or hyprctl (Wayland).
+Honours $XDG_PICTURES_DIR. CROISSANT_SESSION=x11|wayland forces a session.
+EOF
+}
+
+DRY=0
+SAVE=1
+ANNOTATE=0
+MODE=region
+TMP=
+
+while [ $# -gt 0 ]; do
+    case $1 in
+        region|window|screen) MODE=$1 ;;
+        --no-save) SAVE=0 ;;
+        --annotate) ANNOTATE=1 ;;
+        --dry-run) DRY=1 ;;
+        -h|--help) usage; exit 0 ;;
+        *) echo "croissant-capture: unknown argument '$1'" >&2; usage >&2; exit 2 ;;
+    esac
+    shift
+done
+
+cleanup() { [ -z "$TMP" ] || rm -f -- "$TMP"; }
+trap cleanup EXIT
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+notify() { # notify TITLE BODY [ICON]
+    if [ "$DRY" = 1 ]; then
+        printf 'notify: %s | %s\n' "$1" "$2"
+        return 0
+    fi
+    have notify-send || return 0
+    local icon=()
+    [ -z "${3:-}" ] || icon=(-i "$3")
+    notify-send -a System -u low -h "string:x-canonical-private-synchronous:$NAME" \
+        "${icon[@]}" "$1" "$2" || true
+}
+
+fail() {
+    echo "croissant-capture: $1" >&2
+    notify "Screenshot failed" "$1"
+    exit 1
+}
+
+need() { # need COMMAND PACKAGE
+    have "$1" || fail "$1 missing (install $2)"
+}
+
+run() {
+    if [ "$DRY" = 1 ]; then
+        printf '+'
+        printf ' %q' "$@"
+        printf '\n'
+    else
+        "$@"
+    fi
+}
+
+session() {
+    case ${CROISSANT_SESSION:-} in
+        x11|wayland) echo "$CROISSANT_SESSION"; return ;;
+    esac
+    if [ -n "${WAYLAND_DISPLAY:-}" ]; then echo wayland; else echo x11; fi
+}
+
+pictures_dir() {
+    local dir=${XDG_PICTURES_DIR:-}
+    local conf=${XDG_CONFIG_HOME:-$HOME/.config}/user-dirs.dirs
+    if [ -z "$dir" ] && [ -r "$conf" ]; then
+        dir=$(sed -n 's/^XDG_PICTURES_DIR="\(.*\)"$/\1/p' "$conf" | head -n1)
+        dir=${dir//\$HOME/$HOME}
+    fi
+    printf '%s\n' "${dir:-$HOME/Pictures}"
+}
+
+# Prints "x y w h" for a focused window/output, or a monitor name (hypr-output).
+geometry() {
+    python3 - "$1" <<'PY'
+import json, subprocess, sys
+
+def ask(*cmd):
+    out = subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
+    return json.loads(out or "null")
+
+def rect(r):
+    return "{} {} {} {}".format(r["x"], r["y"], r["width"], r["height"])
+
+def focused_leaf(node):
+    for child in node.get("nodes", []) + node.get("floating_nodes", []):
+        found = focused_leaf(child)
+        if found:
+            return found
+    if node.get("focused") and node.get("window") is not None:
+        return node
+    return None
+
+kind = sys.argv[1]
+try:
+    if kind == "i3-window":
+        leaf = focused_leaf(ask("i3-msg", "-t", "get_tree"))
+        print(rect(leaf["rect"]))
+    elif kind == "i3-output":
+        name = next(w["output"] for w in ask("i3-msg", "-t", "get_workspaces") if w["focused"])
+        print(rect(next(o["rect"] for o in ask("i3-msg", "-t", "get_outputs") if o["name"] == name)))
+    elif kind == "hypr-window":
+        win = ask("hyprctl", "-j", "activewindow")
+        print("{} {} {} {}".format(*win["at"], *win["size"]))
+    elif kind == "hypr-output":
+        print(next(m["name"] for m in ask("hyprctl", "-j", "monitors") if m["focused"]))
+    else:
+        sys.exit(2)
+except (StopIteration, KeyError, TypeError, ValueError, subprocess.CalledProcessError, OSError):
+    sys.exit(1)
+PY
+}
+
+new_path() {
+    local dir=$1 stamp base n=1
+    stamp=$(date +%Y-%m-%d_%H-%M-%S)
+    base=$dir/$stamp
+    while [ -e "$base.png" ]; do base=$dir/$stamp-$n; n=$((n + 1)); done
+    printf '%s.png\n' "$base"
+}
+
+copy_image() { # copy_image FILE
+    if [ "$SESSION" = wayland ]; then
+        if [ "$DRY" = 1 ]; then echo "+ wl-copy --type image/png < $1"
+        else wl-copy --type image/png < "$1"; fi
+    else
+        run xclip -selection clipboard -t image/png -i "$1"
+    fi
+}
+
+find_annotator() {
+    local tool
+    for tool in satty swappy; do
+        have "$tool" && { echo "$tool"; return 0; }
+    done
+    return 1
+}
+
+SESSION=$(session)
+
+# --- dependencies -----------------------------------------------------------
+if [ "$SESSION" = wayland ]; then
+    need grim grim
+    need wl-copy wl-clipboard
+    SELECTOR=
+    if [ "$MODE" = region ]; then
+        if have slurp; then SELECTOR=slurp
+        elif have slop; then SELECTOR=slop
+        else fail "slurp missing (install slurp)"; fi
+    fi
+else
+    need maim maim
+    need xclip xclip
+    if [ "$MODE" = region ]; then need slop slop; fi
+fi
+if [ "$MODE" = window ]; then need python3 python3; fi
+
+# --- geometry ---------------------------------------------------------------
+# GEOM is "x y w h" for window mode; OUTPUT names the monitor (Wayland screen).
+GEOM=
+OUTPUT=
+REGION=
+case $MODE in
+    region)
+        if [ "$DRY" = 1 ]; then
+            REGION='<selection>'
+        elif [ "$SESSION" = wayland ]; then
+            if [ "$SELECTOR" = slurp ]; then
+                REGION=$(slurp -b '#0B111899' -c "#${ACCENT_HEX}ff" -s "#${ACCENT_HEX}22" -w 2 2>/dev/null) || REGION=
+            else
+                REGION=$(slop -b 2 -c "$ACCENT_RGBA" -f '%x,%y %wx%h' 2>/dev/null) || REGION=
+            fi
+        else
+            REGION=$(slop -b 2 -c "$ACCENT_RGBA" -f '%g' 2>/dev/null) || REGION=
+        fi
+        # Escape or an empty drag: nothing to capture, not an error.
+        [ -n "$REGION" ] || exit 0
+        ;;
+    window)
+        if [ "$SESSION" = wayland ]; then kind=hypr-window; have hyprctl || fail "hyprctl missing"
+        else kind=i3-window; have i3-msg || fail "i3-msg missing (window mode needs i3)"; fi
+        GEOM=$(geometry "$kind") || fail "No focused window"
+        read -r gx gy gw gh <<<"$GEOM"
+        if [ "$SESSION" = wayland ]; then REGION="$gx,$gy ${gw}x$gh"; else REGION="${gw}x$gh+$gx+$gy"; fi
+        ;;
+    screen)
+        if [ "$SESSION" = wayland ]; then
+            if have hyprctl; then OUTPUT=$(geometry hypr-output) || OUTPUT=; fi
+        elif have i3-msg; then
+            GEOM=$(geometry i3-output) || GEOM=
+            if [ -n "$GEOM" ]; then
+                read -r gx gy gw gh <<<"$GEOM"
+                REGION="${gw}x$gh+$gx+$gy"
+            fi
+        fi
+        ;;
+esac
+
+# --- target file ------------------------------------------------------------
+if [ "$SAVE" = 1 ]; then
+    DIR=$(pictures_dir)/Screenshots
+    [ "$DRY" = 1 ] || mkdir -p -- "$DIR"
+    FILE=$(new_path "$DIR")
+else
+    if [ "$DRY" = 1 ]; then
+        FILE=${TMPDIR:-/tmp}/croissant-capture.png
+    else
+        FILE=$(mktemp "${TMPDIR:-/tmp}/croissant-capture.XXXXXX.png") \
+            || fail "cannot create a temporary file"
+        TMP=$FILE
+    fi
+fi
+if [ "$DRY" = 1 ]; then echo "file=$FILE"; fi
+
+# --- capture ----------------------------------------------------------------
+if [ "$SESSION" = wayland ]; then
+    if [ -n "$REGION" ]; then
+        run grim -g "$REGION" "$FILE" || fail "Capture failed"
+    elif [ -n "$OUTPUT" ]; then
+        run grim -o "$OUTPUT" "$FILE" || fail "Capture failed"
+    else
+        run grim "$FILE" || fail "Capture failed"
+    fi
+else
+    if [ -n "$REGION" ]; then
+        run maim -u -g "$REGION" "$FILE" || fail "Capture failed"
+    else
+        run maim -u "$FILE" || fail "Capture failed"
+    fi
+fi
+
+# --- annotate, copy, report -------------------------------------------------
+if [ "$ANNOTATE" = 1 ]; then
+    if tool=$(find_annotator); then
+        if [ "$tool" = satty ]; then
+            run satty --filename "$FILE" --output-filename "$FILE" --early-exit || true
+        else
+            run swappy -f "$FILE" -o "$FILE" || true
+        fi
+    else
+        notify "Screenshot" "No annotator (install satty)"
+    fi
+fi
+
+# Copy after annotating so the clipboard holds the final image.
+if [ "$DRY" = 1 ] || [ -s "$FILE" ]; then
+    copy_image "$FILE" || fail "Clipboard failed"
+else
+    fail "Capture failed"
+fi
+
+if [ "$SAVE" = 1 ]; then
+    notify "Screenshot" "Copied and saved" "$FILE"
+else
+    notify "Screenshot" "Copied"
+fi

@@ -6,7 +6,7 @@ set -euo pipefail
 # click, so compare its pointer position with the transient surface bounds.
 rects=$(hyprctl layers -j | jq -r '
     .. | objects
-    | select(.namespace? == "rofi" or .namespace? == "endfield-shortcut-help")
+    | select(.namespace? == "rofi" or .namespace? == "croissant-shortcut-help")
     | select(.pid? and .x? and .y? and .w? and .h?)
     | [.namespace, .pid, .x, .y, .w, .h] | @tsv
 ')
@@ -34,5 +34,5 @@ for pid in "${!rofi_pids[@]}"; do
 done
 
 if ((dismiss_shortcuts)); then
-    qs -c endfield ipc call shortcuts close
+    qs -c croissant ipc call shortcuts close
 fi

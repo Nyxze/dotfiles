@@ -15,7 +15,7 @@ component_for() {
             printf '%s\n' "${rest%%/*}"
             ;;
         .local/scripts/*) printf '%s\n' scripts ;;
-        .local/share/icons/endfield/*) printf '%s\n' icons ;;
+        .local/share/icons/croissant/*) printf '%s\n' icons ;;
         .local/share/themes/*) printf '%s\n' themes ;;
         .local/share/applications/*) printf '%s\n' applications ;;
         .*)
@@ -51,7 +51,7 @@ detect_profile() {
 
 usage() {
     cat <<'EOF'
-Usage: apply-config [--profile PROFILE] [--dry-run] [--force] [COMPONENT|RELATIVE_PATH ...]
+Usage: apply-config [--dry-run] [--profile PROFILE] [--force] [COMPONENT|RELATIVE_PATH ...]
        capture-config [--profile PROFILE] [--force] [COMPONENT|RELATIVE_PATH ...]
 
 Apply common files followed by PROFILE, or capture live changes into the layer
@@ -59,8 +59,10 @@ that owns them. PROFILE defaults to the detected distribution. Components are
 top-level configuration names such as quickshell, hypr, i3, or scripts. Paths
 are relative to the home directory, such as .config/hypr/init.lua. Changes that
 diverge from the last synchronized copy stop the entire operation unless
---force is supplied. Use --dry-run to check for conflicts and list the files
-apply-config would copy or remove.
+--force is supplied.
+
+With --dry-run, apply-config checks for conflicts and lists file operations
+without changing files or deployment state.
 EOF
 }
 
@@ -169,10 +171,15 @@ write_state() {
     mv "$temporary" "$file"
 }
 
+deployed_file_matches() {
+    local source="$1" destination="$2"
+    cmp -s "$source" "$destination" && { [ ! -x "$source" ] || [ -x "$destination" ]; }
+}
+
 run_deploy() {
-    local repo_root="$1" profile="$2" state_file="$3"
+    local repo_root="$1" profile="$2" state_file="$3" dry_run="$4"
     local -A sources=() layers=() previous=() next=() source_hashes=()
-    local relative source destination component failed=0
+    local relative source destination component action failed=0
 
     collect_layer "$repo_root" common sources layers
     collect_layer "$repo_root" "$profile" sources layers
@@ -209,25 +216,46 @@ run_deploy() {
     validate_filters "$profile" || failed=1
     [ "$failed" -eq 0 ] || return 1
 
-    if [ "$DRY_RUN" -eq 0 ]; then
-        hash_selected_sources sources source_hashes
+    if [ "$dry_run" -eq 1 ]; then
+        local -a plan=()
+        for relative in "${!sources[@]}"; do
+            component=$(component_for "$relative")
+            selected "$component" "$relative" || continue
+            destination="$HOME/$relative"
+            if [ ! -e "$destination" ]; then
+                action=create
+            elif deployed_file_matches "${sources[$relative]}" "$destination"; then
+                action=keep
+            else
+                action=update
+            fi
+            plan+=("$action $relative")
+        done
+        for relative in "${!previous[@]}"; do
+            [ -n "${sources[$relative]+x}" ] && continue
+            component=$(component_for "$relative")
+            selected "$component" "$relative" || continue
+            [ -e "$HOME/$relative" ] || continue
+            plan+=("remove $relative")
+        done
+        if [ "${#plan[@]}" -gt 0 ]; then
+            printf '%s\n' "${plan[@]}" | LC_ALL=C sort -k 2
+        fi
+        return 0
     fi
+
+    hash_selected_sources sources source_hashes
 
     for relative in "${!sources[@]}"; do
         component=$(component_for "$relative")
         selected "$component" "$relative" || continue
         source=${sources[$relative]}
         destination="$HOME/$relative"
-        if [ ! -e "$destination" ] || ! cmp -s "$source" "$destination"; then
-            if [ "$DRY_RUN" -eq 1 ]; then
-                printf 'Would copy %s (%s)\n' "$relative" "${layers[$relative]}"
-                continue
-            fi
-            mkdir -p "$(dirname "$destination")"
-            rsync -a "$source" "$destination"
+        mkdir -p "$(dirname "$destination")"
+        if ! deployed_file_matches "$source" "$destination"; then
+            rsync -a --ignore-times -- "$source" "$destination"
         fi
-        [ "$DRY_RUN" -eq 1 ] && continue
-        if ! cmp -s "$source" "$destination"; then
+        if ! deployed_file_matches "$source" "$destination"; then
             echo "✗ $component: $relative was not copied correctly." >&2
             return 1
         fi
@@ -244,18 +272,12 @@ run_deploy() {
             unset 'next[$relative]'
             continue
         fi
-        if [ "$DRY_RUN" -eq 1 ]; then
-            printf 'Would remove %s\n' "$relative"
-            continue
-        fi
         rm -f -- "$destination"
         unset 'next[$relative]'
         echo "✓ removed $component: $relative"
     done
 
-    if [ "$DRY_RUN" -eq 0 ]; then
-        write_state "$state_file" next
-    fi
+    write_state "$state_file" next
 }
 
 run_capture() {
@@ -304,11 +326,10 @@ run_capture() {
 }
 
 run_managed_home() {
-    local direction="$1" repo_root="$2" profile="" state_file filter
+    local direction="$1" repo_root="$2" profile="" state_file dry_run=0
     shift 2
 
     FORCE=0
-    DRY_RUN=0
     FILTERS=()
     declare -gA SEEN=()
     while [ "$#" -gt 0 ]; do
@@ -316,10 +337,10 @@ run_managed_home() {
             --force) FORCE=1 ;;
             --dry-run)
                 if [ "$direction" != deploy ]; then
-                    echo "Use --dry-run with apply-config." >&2
+                    echo "--dry-run is available for apply-config only." >&2
                     return 2
                 fi
-                DRY_RUN=1
+                dry_run=1
                 ;;
             --profile)
                 shift
@@ -341,7 +362,7 @@ run_managed_home() {
 
     state_file="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/deployed-files/$profile"
     case "$direction" in
-        deploy) run_deploy "$repo_root" "$profile" "$state_file" ;;
+        deploy) run_deploy "$repo_root" "$profile" "$state_file" "$dry_run" ;;
         capture) run_capture "$repo_root" "$profile" "$state_file" ;;
         *) echo "Unknown managed-home direction: $direction" >&2; return 2 ;;
     esac

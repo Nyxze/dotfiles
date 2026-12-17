@@ -4,6 +4,8 @@ DESKTOP_PACMAN_PACKAGES=(
     bluez
     bluez-utils
     brightnessctl
+    fastfetch
+    ffmpeg
     file-roller
     ghostty
     grim
@@ -14,6 +16,8 @@ DESKTOP_PACMAN_PACKAGES=(
     hyprpaper
     hyprpicker
     hyprpolkitagent
+    hyprsunset
+    imagemagick
     iw
     libnotify
     libpulse
@@ -25,6 +29,7 @@ DESKTOP_PACMAN_PACKAGES=(
     nwg-bar
     nwg-displays
     nwg-look
+    pacman-contrib
     papirus-icon-theme
     pavucontrol
     pipewire-alsa
@@ -40,6 +45,7 @@ DESKTOP_PACMAN_PACKAGES=(
     qt6ct
     quickshell
     rofi
+    satty
     sddm
     slurp
     swappy
@@ -48,6 +54,7 @@ DESKTOP_PACMAN_PACKAGES=(
     ttf-noto-nerd
     uwsm
     waybar
+    wf-recorder
     wireplumber
     wl-clipboard
     xdg-desktop-portal-hyprland

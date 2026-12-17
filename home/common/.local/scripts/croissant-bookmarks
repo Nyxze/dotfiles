@@ -1,0 +1,36 @@
+#!/bin/sh
+# croissant-bookmarks: write the file manager's sidebar places for this user.
+#
+# GTK bookmarks are absolute file:// URIs with no variable expansion, so a file
+# kept in the repository would carry one user name. The list lives in
+# ~/.config/croissant/bookmarks (paths relative to $HOME) and this script turns
+# it into ~/.config/gtk-3.0/bookmarks, which Nautilus reads, leaving out places
+# that do not exist so the sidebar never shows a broken entry.
+#
+#   croissant-bookmarks [--print]
+case ${1:-} in
+    -h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    ""|--print) ;;
+    *) echo "usage: croissant-bookmarks [--print]" >&2; exit 2 ;;
+esac
+
+config=${XDG_CONFIG_HOME:-$HOME/.config}
+list=$config/croissant/bookmarks
+target=$config/gtk-3.0/bookmarks
+[ -r "$list" ] || exit 0
+
+out=$(
+    while IFS= read -r place; do
+        case $place in ''|'#'*) continue ;; esac
+        [ -d "$HOME/$place" ] || continue
+        printf 'file://%s %s\n' "$HOME/$place" "$(basename "$place")"
+    done < "$list"
+)
+
+if [ "${1:-}" = --print ]; then
+    printf '%s\n' "$out"
+    exit 0
+fi
+
+mkdir -p "$(dirname "$target")"
+printf '%s\n' "$out" > "$target.tmp" && mv "$target.tmp" "$target"

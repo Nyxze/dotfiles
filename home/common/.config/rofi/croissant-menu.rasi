@@ -1,0 +1,81 @@
+/* Croissant system menu and keybinding cheatsheet, on the shared base.
+ *
+ * Compact, centered, sized by its content: `fixed-height: false` makes the list
+ * exactly as tall as its rows up to `lines`, so a five-row menu is not a tall
+ * empty plate. The prompt is the breadcrumb: `textbox-crumb` (set per level by
+ * croissant-menu with -theme-str) holds the dim ancestors and `prompt` the
+ * accent current level.
+ *
+ * The cursor is the language's rail, not the launcher's banner: 4px accent on
+ * the left edge over a raised plate. rofi cannot tile an image, so the hatch
+ * fill is out of reach here; the rail carries the "this one" meaning alone. */
+
+@import "croissant-base.rasi"
+
+window {
+    background-color: @bg-panel;
+    border:           2px;
+    border-color:     @accent;
+    border-radius:    0;
+    location:         center;
+    width:            400px;
+    padding:          12px;
+}
+
+mainbox {
+    children: [ inputbar, listview ];
+    spacing:  8px;
+}
+
+inputbar {
+    padding:  10px 12px;
+    spacing:  8px;
+    children: [ textbox-crumb, prompt, entry ];
+}
+
+textbox-crumb {
+    expand:     false;
+    text-color: @text-muted;
+}
+
+prompt {
+    expand:     false;
+    text-color: @accent;
+}
+
+listview {
+    lines:        12;
+    spacing:      2px;
+    fixed-height: false;
+}
+
+/* The rail is always laid out (in the panel colour when idle) so selecting a
+ * row changes its colour and not its geometry. */
+element {
+    padding:      8px 12px 8px 8px;
+    border:       0px 0px 0px 4px;
+    border-color: @bg-panel;
+}
+
+element selected.normal {
+    background-color: @bg-raised;
+    border-color:     @accent;
+    text-color:       @text-primary;
+}
+
+element selected.urgent {
+    background-color: @bg-raised;
+    border-color:     @danger;
+    text-color:       @danger;
+}
+
+element selected.active {
+    background-color: @bg-raised;
+    border-color:     @info;
+    text-color:       @info;
+}
+
+/* No icons in a menu: the glyph is part of the row text. */
+element-icon {
+    enabled: false;
+}
