@@ -95,9 +95,9 @@ possible to Arch/Hyprland: workspace controls and tray at the top, with no Mint
 panel at the bottom. The i3 workspace integration switches these views while
 preserving Xfce's panel and applets as the fallback if the integration stops.
 
-Croissant uses X11 panels and i3 IPC on Mint; its workspace overview shows
-workspace metadata rather than Wayland previews, and its display page opens the
-native Xfce settings.
+Croissant uses X11 panels and i3 IPC on Mint; its display page opens the
+native Xfce settings. The workspace overview has no keybinding on Mint (it
+shows workspace metadata rather than Wayland previews and does not work yet).
 
 Common Croissant components may use desktop-independent services such as
 PipeWire, BlueZ, NetworkManager, Calendar, and the sidebar UI. Backend files

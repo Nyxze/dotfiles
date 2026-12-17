@@ -128,11 +128,6 @@ bindsym $mod+Shift+3 exec --no-startup-id $desktop move $ws3
 bindsym $mod+Shift+4 exec --no-startup-id $desktop move $ws4
 bindsym $mod+Shift+5 exec --no-startup-id $desktop move $ws5
 
-#: Workspace overview
-bindsym $mod+Tab exec --no-startup-id ~/.nix-profile/bin/qs -c croissant ipc call overview next
-#: Workspace overview, backwards
-bindsym $mod+Shift+Tab exec --no-startup-id ~/.nix-profile/bin/qs -c croissant ipc call overview previous
-
 ## Panels
 #: Sidebar
 bindsym $mod+d exec --no-startup-id ~/.nix-profile/bin/qs -c croissant ipc call sidebar toggle
