@@ -21,7 +21,7 @@ gi.require_version("GdkX11", "3.0")
 gi.require_version("Gtk", "3.0")
 gi.require_version("Pango", "1.0")
 gi.require_version("PangoCairo", "1.0")
-from gi.repository import Gdk, GdkX11, GLib, Gtk, Pango, PangoCairo
+from gi.repository import Gdk, GdkX11, Gio, GLib, Gtk, Pango, PangoCairo
 
 import cairo
 
@@ -85,6 +85,43 @@ def text_layout(cr, text, size, weight=Pango.Weight.NORMAL):
     layout.set_attributes(attributes)
     layout.set_text(text, -1)
     return layout
+
+
+_ENTRIES = None
+
+
+def desktop_entries():
+    """Desktop entries by lower-case StartupWMClass and desktop id."""
+    global _ENTRIES
+    if _ENTRIES is None:
+        _ENTRIES = {}
+        for app in Gio.AppInfo.get_all():
+            if not isinstance(app, Gio.DesktopAppInfo):
+                continue
+            keys = ((app.get_startup_wm_class() or ""), (app.get_id() or "").removesuffix(".desktop"))
+            for key in keys:
+                if key:
+                    _ENTRIES.setdefault(key.lower(), app)
+    return _ENTRIES
+
+
+def load_icon(names, size):
+    """The icon of a window: its class names as theme icons, then the icon of
+    the desktop entry the class belongs to (Claude is `claude-desktop`)."""
+    theme = Gtk.IconTheme.get_default()
+    try:
+        for name in names:
+            if name and theme.has_icon(name):
+                return theme.load_icon(name, size, 0)
+        for name in names:
+            app = desktop_entries().get(name.lower()) if name else None
+            gicon = app.get_icon() if app else None
+            info = theme.lookup_by_gicon(gicon, size, 0) if gicon else None
+            if info:
+                return info.load_icon()
+    except GLib.Error:
+        pass
+    return None
 
 
 CELL = 52
@@ -178,6 +215,8 @@ class Plate(Gtk.Window):
         self.move(x, y)
         self.show_all()
         self.get_window().lower()
+        # The size often stays the same while the active cell changes.
+        self.area.queue_draw()
 
 
 class Switcher(Plate):
@@ -236,12 +275,7 @@ class Focus(Plate):
 
     def set_window(self, title, icon_names):
         self.title = title
-        self.icon = None
-        theme = Gtk.IconTheme.get_default()
-        for name in icon_names:
-            if name and theme.has_icon(name):
-                self.icon = theme.load_icon(name, 16, 0)
-                break
+        self.icon = load_icon(icon_names, 16)
         self.area.queue_draw()
 
     @staticmethod
@@ -457,12 +491,7 @@ class Strip:
     def icon_for(self, names):
         key = tuple(names)
         if key not in self.icon_cache:
-            theme, icon = Gtk.IconTheme.get_default(), None
-            for name in names:
-                if name and theme.has_icon(name):
-                    icon = theme.load_icon(name, GLYPH, 0)
-                    break
-            self.icon_cache[key] = icon
+            self.icon_cache[key] = load_icon(names, GLYPH)
         return self.icon_cache[key]
 
     def take_tree(self, tree):
