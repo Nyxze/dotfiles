@@ -5,12 +5,14 @@ DESKTOP_APT_PACKAGES=(
     blueman
     bluez
     brightnessctl
+    feh
     file-roller
     i3-wm
     i3status
     imagemagick
     gir1.2-gtk-3.0
     libnotify-bin
+    mpv
     network-manager
     network-manager-gnome
     nautilus
@@ -31,4 +33,5 @@ DESKTOP_APT_PACKAGES=(
     xfce4-settings
     xdg-utils
     xfdesktop
+    xsecurelock
 )

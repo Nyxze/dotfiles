@@ -1,5 +1,6 @@
 import ".."
 import "../components"
+import Quickshell
 import Quickshell.Io
 import QtQuick
 import QtQuick.Layouts
@@ -8,7 +9,7 @@ ColumnLayout {
     id: page
 
     readonly property var actions: [
-        { glyph: "󰌾", label: "Lock", command: ["xflock4"] },
+        { glyph: "󰌾", label: "Lock", command: [Quickshell.env("HOME") + "/.local/scripts/i3-lock"] },
         { glyph: "󰒲", label: "Suspend", command: ["systemctl", "suspend"] },
         { glyph: "󰗽", label: "Log out", command: ["xfce4-session-logout"] },
         { glyph: "󰜉", label: "Restart", command: ["systemctl", "reboot"] },

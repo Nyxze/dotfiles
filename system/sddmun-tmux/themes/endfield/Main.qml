@@ -76,10 +76,12 @@ Item {
         opacity: 0.3
     }
 
-    Orbit {
+    BlackHole {
         anchors.fill: parent
-        models: Qt.resolvedUrl("backdrop/clouds/")
-        fallback: Qt.resolvedUrl("ground.png")
+        still: Qt.resolvedUrl("backdrop/blackhole.jpg")
+        video: Qt.resolvedUrl("backdrop/blackhole.mp4")
+        orbitModels: Qt.resolvedUrl("backdrop/clouds/")
+        orbitFallback: Qt.resolvedUrl("ground.png")
     }
 
     Column {

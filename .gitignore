@@ -32,3 +32,9 @@ __pycache__/
 # Python bytecode
 __pycache__/
 *.pyc
+
+# Staged black hole components and locally rendered media in the SDDM theme.
+system/sddmun-tmux/themes/endfield/backdrop/BlackHole.qml
+system/sddmun-tmux/themes/endfield/backdrop/VideoLoop.qml
+system/sddmun-tmux/themes/endfield/backdrop/blackhole.jpg
+system/sddmun-tmux/themes/endfield/backdrop/blackhole.mp4

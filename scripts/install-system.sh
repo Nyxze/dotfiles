@@ -10,7 +10,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SHELL_DIR="$ROOT/home/common/.config/quickshell/endfield"
 PALETTE="$ROOT/home/common/.config/theme"
-THEME="$ROOT/system/sddm/themes/endfield"
+SDDM_SOURCE="$ROOT/system/sddmun-tmux"
+THEME="$SDDM_SOURCE/themes/endfield"
 DEST=/usr/share/sddm/themes/endfield
 
 # Components that are already pure QtQuick and carry no Quickshell import, so
@@ -23,7 +24,7 @@ TEXTURES=(hatch hatch-dark)
 # The orbit backdrop travels as a directory rather than as a list of parts: its
 # components, its shaders and its baked clouds only mean anything together, and
 # the greeter and the shell's lock screen mount the same one.
-BACKDROP=(Orbit Globe Starfield PointCloud Trail)
+BACKDROP=(Orbit Globe Starfield PointCloud Trail BlackHole VideoLoop)
 BACKDROP_SHADERS=(globe cloud)
 
 stage() {
@@ -73,6 +74,18 @@ stage() {
 
     # The clouds are baked by home/common/.config/theme/pointcloud.py from raw XYZ dumps
     # that do not live in this repository. What ships is the texture pair.
+    local scenes="${CROISSANT_SCENES_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/theme/scenes}"
+    if [ -f "$scenes/blackhole-closeup.jpg" ]; then
+        install -Dm644 "$scenes/blackhole-closeup.jpg" "$THEME/backdrop/blackhole.jpg"
+    elif [ -f "$THEME/backdrop/blackhole.jpg" ]; then
+        unlink "$THEME/backdrop/blackhole.jpg"
+    fi
+    if [ -f "$scenes/blackhole-closeup.jpg" ] && [ -f "$scenes/blackhole-closeup.mp4" ]; then
+        install -Dm644 "$scenes/blackhole-closeup.mp4" "$THEME/backdrop/blackhole.mp4"
+    elif [ -f "$THEME/backdrop/blackhole.mp4" ]; then
+        unlink "$THEME/backdrop/blackhole.mp4"
+    fi
+
     install -dm755 "$THEME/backdrop/clouds"
     install -m644 "$PALETTE"/clouds/*.png "$THEME/backdrop/clouds/"
 
@@ -84,7 +97,7 @@ stage() {
 publish() {
     sudo install -dm755 "$DEST"
     sudo rsync -a --delete "$THEME/" "$DEST/"
-    sudo install -Dm644 "$ROOT/system/sddm/sddm.conf.d/10-endfield.conf" \
+    sudo install -Dm644 "$SDDM_SOURCE/sddm.conf.d/10-endfield.conf" \
         /etc/sddm.conf.d/10-endfield.conf
     echo "✓ installed to $DEST, selected in /etc/sddm.conf.d/10-endfield.conf"
 }

@@ -1,0 +1,17 @@
+#!/bin/sh
+
+video="${XDG_CONFIG_HOME:-$HOME/.config}/theme/scenes/blackhole-closeup.mp4"
+if [ -r "$video" ] && command -v xsecurelock >/dev/null && command -v mpv >/dev/null; then
+    export DOTFILES_LOCK_VIDEO="$video"
+    export XSECURELOCK_SAVER=saver_mpv
+    export XSECURELOCK_LIST_VIDEOS_COMMAND='printf "%s\n" "$DOTFILES_LOCK_VIDEO"'
+    export XSECURELOCK_VIDEOS_FLAGS='--no-config --vo=x11 --hwdec=no --panscan=1.0'
+    export XSECURELOCK_BACKGROUND_COLOR='#0B1118'
+    export XSECURELOCK_AUTH_BACKGROUND_COLOR='#111A23'
+    export XSECURELOCK_AUTH_FOREGROUND_COLOR='#E8EDF1'
+    if xsecurelock; then
+        exit 0
+    fi
+fi
+
+exec xflock4

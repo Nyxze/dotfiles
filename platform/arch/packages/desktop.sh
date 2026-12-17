@@ -33,6 +33,8 @@ DESKTOP_PACMAN_PACKAGES=(
     playerctl
     qt5-wayland
     qt5ct
+    qt6-multimedia
+    qt6-multimedia-ffmpeg
     qt6-shadertools
     qt6-virtualkeyboard
     qt6ct
