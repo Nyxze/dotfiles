@@ -6,7 +6,9 @@ require("workspaces")
 hl.config({
     general = {
         gaps_in = 2,
-        gaps_out = 4,
+        -- Flush with the screen edges, so the windows line up with the plates of
+        -- the top strip. Mint's i3 has `gaps outer 0` for the same reason.
+        gaps_out = 0,
         border_size = 2,
         col = { active_border = colors.borderActive, inactive_border = colors.borderInactive },
         allow_tearing = false,

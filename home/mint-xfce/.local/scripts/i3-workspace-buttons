@@ -37,7 +37,7 @@ DANGER = (1, 107 / 255, 69 / 255)
 ACCENT_SOFT = (1, 225 / 255, 77 / 255)
 
 CUT = 10  # The 45 degree cut, as in the shell's plates.
-BLEED = 8  # Plates at the screen edges run off it, so only the cut side shows a border.
+BLEED = 0  # The plates stop at the screen edges and keep their border there.
 HOME = Path.home()
 GRID = HOME / ".config/theme/grid.png"
 
@@ -87,11 +87,12 @@ def text_layout(cr, text, size, weight=Pango.Weight.NORMAL):
     return layout
 
 
-CELL = 40
+CELL = 52
+GLYPH = 16  # The icon of a workspace's window, beside its number.
 PAD = 8
 
 
-def paint_cells(cr, height, x0, numbers, active_number, urgent=(), occupied=(), hover=None):
+def paint_cells(cr, height, x0, numbers, active_number, urgent=(), occupied=(), hover=None, icons=None):
     """The workspace cells: a rule and a glow under the active one."""
     for index, number in enumerate(numbers):
         x = x0 + index * CELL
@@ -116,10 +117,16 @@ def paint_cells(cr, height, x0, numbers, active_number, urgent=(), occupied=(), 
         colour = ACCENT if active else DANGER if alert else TEXT if hover == number else MUTED
         layout = text_layout(cr, str(number), 14, Pango.Weight.SEMIBOLD if active else Pango.Weight.NORMAL)
         text_width, text_height = layout.get_pixel_size()
+        icon = (icons or {}).get(number)
+        group = text_width + (6 + GLYPH if icon is not None else 0)
+        left = x + (CELL - group) / 2
         cr.set_source_rgba(*colour, 1)
-        cr.move_to(x + (CELL - text_width) / 2, (height - text_height) / 2 + 1)
+        cr.move_to(left, (height - text_height) / 2 + 1)
         PangoCairo.show_layout(cr, layout)
-        if number in occupied:
+        if icon is not None:
+            Gdk.cairo_set_source_pixbuf(cr, icon, left + text_width + 6, (height - GLYPH) / 2 + 1)
+            cr.paint_with_alpha(1 if active else .75)
+        elif number in occupied:
             cr.set_source_rgba(*(ACCENT if active else SECONDARY), 1 if active else .7)
             cr.rectangle(x + CELL / 2 - 2, height - 7, 4, 2)
             cr.fill()
@@ -182,6 +189,7 @@ class Switcher(Plate):
         self.focused = 1
         self.urgent = set()
         self.occupied = set()
+        self.icons = {}
         self.hover = None
         self.area.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.POINTER_MOTION_MASK
                              | Gdk.EventMask.LEAVE_NOTIFY_MASK)
@@ -215,7 +223,7 @@ class Switcher(Plate):
 
     def paint_content(self, cr, width, height):
         paint_cells(cr, height, BLEED + self.PAD, range(1, 6), self.focused,
-                    self.urgent, self.occupied, self.hover)
+                    self.urgent, self.occupied, self.hover, self.icons)
 
 
 class Focus(Plate):
@@ -363,7 +371,8 @@ class Strip:
     def __init__(self):
         self.switcher, self.focus, self.ground = Switcher(), Focus(), Ground()
         self.state = None
-        self.tree = {"occupied": set(), "title": "", "icons": [], "outputs": [], "workspaces": []}
+        self.tree = {"occupied": set(), "leads": {}, "title": "", "icons": [], "outputs": [], "workspaces": []}
+        self.icon_cache = {}
         self.companions = {}
         threading.Thread(target=self.listen, daemon=True).start()
         threading.Thread(target=self.watch_tree, daemon=True).start()
@@ -400,7 +409,21 @@ class Strip:
 
     @staticmethod
     def read_tree(root):
-        occupied, found = set(), {"title": "", "icons": []}
+        occupied, found, leads = set(), {"title": "", "icons": []}, {}
+
+        def lead(node, hit):
+            # Follow the focus order down to the window the workspace last held.
+            by_id = {window["id"]: window for window in hit}
+            current = node
+            while current.get("focus"):
+                child = next((c for c in current.get("nodes", []) + current.get("floating_nodes", [])
+                              if c["id"] == current["focus"][0]), None)
+                if child is None:
+                    break
+                current = child
+                if current["id"] in by_id:
+                    return current
+            return hit[0]
 
         def windows(node, hit):
             for child in node.get("nodes", []) + node.get("floating_nodes", []):
@@ -415,6 +438,9 @@ class Strip:
                 windows(node, hit)
                 if hit:
                     occupied.add(node["num"])
+                    properties = lead(node, hit).get("window_properties") or {}
+                    klass = properties.get("class") or ""
+                    leads[node["num"]] = [klass, klass.lower(), (properties.get("instance") or "").lower()]
                 for window in hit:
                     if window.get("focused"):
                         properties = window.get("window_properties") or {}
@@ -426,7 +452,18 @@ class Strip:
                 walk(child)
 
         walk(root)
-        return {"occupied": occupied, **found}
+        return {"occupied": occupied, "leads": leads, **found}
+
+    def icon_for(self, names):
+        key = tuple(names)
+        if key not in self.icon_cache:
+            theme, icon = Gtk.IconTheme.get_default(), None
+            for name in names:
+                if name and theme.has_icon(name):
+                    icon = theme.load_icon(name, GLYPH, 0)
+                    break
+            self.icon_cache[key] = icon
+        return self.icon_cache[key]
 
     def take_tree(self, tree):
         self.tree = tree
@@ -466,6 +503,8 @@ class Strip:
         self.switcher.focused = state["focused"]
         self.switcher.urgent = set(state["urgent"])
         self.switcher.occupied = self.tree["occupied"]
+        self.switcher.icons = {num: self.icon_for(names) for num, names in self.tree["leads"].items()
+                               if self.icon_for(names) is not None}
         self.switcher.place(x - BLEED, y, self.switcher.span, height)
 
         tray = state["tray"]

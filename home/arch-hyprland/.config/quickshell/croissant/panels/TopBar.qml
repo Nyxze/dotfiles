@@ -20,14 +20,46 @@ Scope {
 
     readonly property int stripHeight: Theme.space(8)
     readonly property int cut: 10
-    // Plates at the screen edges run off it, so only the cut side shows a border.
-    readonly property int bleed: 8
-    readonly property int cell: 40
+    // The plates stop at the screen edges and keep their border there.
+    readonly property int bleed: 0
+    readonly property int cell: 52
     readonly property int pad: 8
     readonly property color ground: Qt.rgba(Theme.bgPanel.r, Theme.bgPanel.g, Theme.bgPanel.b, 0.88)
 
     function control(...args) {
         Quickshell.execDetached(["qs", "-c", "croissant", "ipc", "call", ...args]);
+    }
+
+    // A cold start can leave workspaces and window classes unread, depending on
+    // whether Hyprland answered before the bars were built: ask again for a few
+    // seconds, until the model has settled.
+    Timer {
+        property int ticks: 0
+
+        interval: 1000
+        running: true
+        repeat: true
+        onTriggered: {
+            Hyprland.refreshWorkspaces();
+            Hyprland.refreshToplevels();
+            if (++ticks >= 8)
+                running = false;
+        }
+    }
+
+    // heuristicLookup is a plain call: nothing tells a binding when the
+    // desktop entries finish loading, so read their list to depend on it.
+    function entryFor(klass) {
+        if (klass === "" || DesktopEntries.applications.values.length === 0)
+            return null;
+        return DesktopEntries.heuristicLookup(klass);
+    }
+
+    function windowClass(top) {
+        if (!top)
+            return "";
+        const ipc = top.lastIpcObject ? top.lastIpcObject["class"] : "";
+        return ipc || (top.wayland ? top.wayland.appId : "") || "";
     }
 
     SystemClock {
@@ -66,10 +98,8 @@ Scope {
                     && bar.activeSpace !== null
                     && top.workspace.name === bar.activeSpace.name ? top : null;
             }
-            readonly property string focusedClass: focused && focused.lastIpcObject
-                ? (focused.lastIpcObject["class"] || "") : ""
-            readonly property var focusedEntry: focusedClass !== ""
-                ? DesktopEntries.heuristicLookup(focusedClass) : null
+            readonly property string focusedClass: root.windowClass(focused)
+            readonly property var focusedEntry: root.entryFor(focusedClass)
             readonly property string focusedIcon: focusedEntry && focusedEntry.icon
                 ? Quickshell.iconPath(focusedEntry.icon, true) : ""
 
@@ -131,8 +161,8 @@ Scope {
                                 const bare = text => String(text).replace(/^0x/, "");
                                 return windows.find(top => bare(top.address) === bare(last)) || windows[0];
                             }
-                            readonly property var leadEntry: lead && lead.lastIpcObject && lead.lastIpcObject["class"]
-                                ? DesktopEntries.heuristicLookup(lead.lastIpcObject["class"]) : null
+                            readonly property string leadClass: root.windowClass(lead)
+                            readonly property var leadEntry: root.entryFor(leadClass)
                             readonly property string leadIcon: leadEntry && leadEntry.icon
                                 ? Quickshell.iconPath(leadEntry.icon, true) : ""
 
@@ -309,13 +339,11 @@ Scope {
                                 fillMode: Image.PreserveAspectFit
                             }
 
-                            QsMenuAnchor {
+                            TrayMenu {
                                 id: trayMenu
 
-                                menu: trayItem.modelData.menu
-                                anchor.item: trayItem
-                                anchor.edges: Edges.Bottom | Edges.Left
-                                anchor.gravity: Edges.Bottom | Edges.Right
+                                handle: trayItem.modelData.menu
+                                parentWindow: bar
                             }
 
                             MouseArea {
@@ -323,14 +351,14 @@ Scope {
                                 acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: mouse => {
+                                    const item = trayItem.modelData;
+                                    const below = trayItem.mapToItem(null, 0, trayItem.height);
                                     if (mouse.button === Qt.MiddleButton)
-                                        trayItem.modelData.secondaryActivate();
-                                    else if (mouse.button === Qt.RightButton && trayItem.modelData.hasMenu)
-                                        trayMenu.open();
-                                    else if (trayItem.modelData.onlyMenu && trayItem.modelData.hasMenu)
-                                        trayMenu.open();
+                                        item.secondaryActivate();
+                                    else if ((mouse.button === Qt.RightButton || item.onlyMenu) && item.hasMenu)
+                                        trayMenu.openAt(below.x, below.y);
                                     else
-                                        trayItem.modelData.activate();
+                                        item.activate();
                                 }
                             }
                         }
@@ -366,18 +394,6 @@ Scope {
                     }
 
                     Glyph {
-                        text: NetworkService.glyph
-                        action: () => root.control("sidebar", "page", "network")
-                    }
-
-                    Glyph {
-                        text: AudioService.sink ? AudioService.sinkGlyph(AudioService.sink) : "󰖁"
-                        color: AudioService.sink && AudioService.mutedOf(AudioService.sink)
-                            ? Theme.danger : Theme.textSecondary
-                        action: () => root.control("sidebar", "page", "output")
-                    }
-
-                    Glyph {
                         text: AudioService.source ? AudioService.sourceGlyph(AudioService.source) : "󰍭"
                         color: AudioService.source && AudioService.mutedOf(AudioService.source)
                             ? Theme.danger : Theme.textSecondary
@@ -397,21 +413,12 @@ Scope {
                         action: () => root.control("sidebar", "toggle")
                     }
 
-                    Glyph {
-                        text: "󰒓"
-                        action: () => root.control("sidebar", "toggle")
-                    }
-
-                    Glyph {
-                        text: "󰐥"
-                        action: () => root.control("sidebar", "page", "power")
-                    }
-
                     ColumnLayout {
                         Layout.alignment: Qt.AlignVCenter
-                        spacing: 0
+                        spacing: -3
 
                         Text {
+                            Layout.alignment: Qt.AlignHCenter
                             text: Qt.formatTime(clock.date, "HH:mm")
                             font.family: Theme.fontFamily
                             font.pixelSize: 15
@@ -420,9 +427,10 @@ Scope {
                         }
 
                         Text {
+                            Layout.alignment: Qt.AlignHCenter
                             text: Qt.formatDate(clock.date, "yyyy-MM-dd")
                             font.family: Theme.fontFamily
-                            font.pixelSize: 11
+                            font.pixelSize: 12
                             color: Theme.textMuted
                         }
                     }
