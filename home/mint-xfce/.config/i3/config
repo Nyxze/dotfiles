@@ -57,19 +57,19 @@ exec --no-startup-id sh -c 'export I3SOCK="$(i3 --get-socketpath)"; exec "$HOME/
 #: Terminal
 bindsym $mod+Return exec --no-startup-id ghostty
 #: Files
-bindsym $mod+e exec nautilus
+bindsym $mod+e exec --no-startup-id nautilus
 #: Launch an app
 bindsym $mod+f exec --no-startup-id $desktop launcher
 #: Browser
-bindsym $mod+b exec brave-browser
+bindsym $mod+b exec --no-startup-id brave-browser
 #: Editor
-bindsym $mod+n exec code
+bindsym $mod+n exec --no-startup-id code
 #: System menu
 bindsym $mod+Mod1+space exec --no-startup-id ~/.local/scripts/croissant-menu
 #: Keybindings
 bindsym $mod+Shift+k exec --no-startup-id ~/.local/scripts/croissant-keys
 #: Shortcut overlay
-bindsym $mod+F1 exec ~/.nix-profile/bin/qs -c croissant ipc call shortcuts toggle
+bindsym $mod+F1 exec --no-startup-id ~/.nix-profile/bin/qs -c croissant ipc call shortcuts toggle
 
 ## Windows
 #: Focus window
@@ -129,28 +129,28 @@ bindsym $mod+Shift+4 exec --no-startup-id $desktop move $ws4
 bindsym $mod+Shift+5 exec --no-startup-id $desktop move $ws5
 
 #: Workspace overview
-bindsym $mod+Tab exec ~/.nix-profile/bin/qs -c croissant ipc call overview next
+bindsym $mod+Tab exec --no-startup-id ~/.nix-profile/bin/qs -c croissant ipc call overview next
 #: Workspace overview, backwards
-bindsym $mod+Shift+Tab exec ~/.nix-profile/bin/qs -c croissant ipc call overview previous
+bindsym $mod+Shift+Tab exec --no-startup-id ~/.nix-profile/bin/qs -c croissant ipc call overview previous
 
 ## Panels
 #: Sidebar
-bindsym $mod+d exec ~/.nix-profile/bin/qs -c croissant ipc call sidebar toggle
-bindsym $mod+Ctrl+c exec ~/.nix-profile/bin/qs -c croissant ipc call sidebar toggle
+bindsym $mod+d exec --no-startup-id ~/.nix-profile/bin/qs -c croissant ipc call sidebar toggle
+bindsym $mod+Ctrl+c exec --no-startup-id ~/.nix-profile/bin/qs -c croissant ipc call sidebar toggle
 #: Clipboard history
-bindsym $mod+Ctrl+v exec ~/.nix-profile/bin/qs -c croissant ipc call sidebar page clipboard
+bindsym $mod+Ctrl+v exec --no-startup-id ~/.nix-profile/bin/qs -c croissant ipc call sidebar page clipboard
 #: Sound output
-bindsym $mod+Ctrl+a exec ~/.nix-profile/bin/qs -c croissant ipc call sidebar page output
+bindsym $mod+Ctrl+a exec --no-startup-id ~/.nix-profile/bin/qs -c croissant ipc call sidebar page output
 #: Microphone
-bindsym $mod+Ctrl+m exec ~/.nix-profile/bin/qs -c croissant ipc call sidebar page input
+bindsym $mod+Ctrl+m exec --no-startup-id ~/.nix-profile/bin/qs -c croissant ipc call sidebar page input
 #: Network
-bindsym $mod+Ctrl+w exec ~/.nix-profile/bin/qs -c croissant ipc call sidebar page network
+bindsym $mod+Ctrl+w exec --no-startup-id ~/.nix-profile/bin/qs -c croissant ipc call sidebar page network
 #: Bluetooth
-bindsym $mod+Ctrl+b exec ~/.nix-profile/bin/qs -c croissant ipc call sidebar page bluetooth
+bindsym $mod+Ctrl+b exec --no-startup-id ~/.nix-profile/bin/qs -c croissant ipc call sidebar page bluetooth
 #: Calendar
-bindsym $mod+Ctrl+d exec ~/.nix-profile/bin/qs -c croissant ipc call sidebar page calendar
+bindsym $mod+Ctrl+d exec --no-startup-id ~/.nix-profile/bin/qs -c croissant ipc call sidebar page calendar
 #: Power
-bindsym $mod+Ctrl+p exec ~/.nix-profile/bin/qs -c croissant ipc call sidebar page power
+bindsym $mod+Ctrl+p exec --no-startup-id ~/.nix-profile/bin/qs -c croissant ipc call sidebar page power
 
 ## Capture
 #: Screenshot region
@@ -179,7 +179,7 @@ bindsym $mod+Ctrl+Shift+space exec --no-startup-id ~/.local/scripts/croissant-wa
 #: Lock screen
 bindsym $mod+Shift+l exec --no-startup-id ~/.local/scripts/i3-lock
 #: Log out
-bindsym Ctrl+Mod1+Delete exec xfce4-session-logout
+bindsym Ctrl+Mod1+Delete exec --no-startup-id xfce4-session-logout
 
 ## Media
 #: Volume up
