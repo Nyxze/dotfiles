@@ -61,7 +61,10 @@ Scope {
             // Only the screen that holds the focused window titles it.
             readonly property var focused: {
                 const top = Hyprland.activeToplevel;
-                return top && top.workspace && top.workspace.monitor && top.workspace.monitor.name === bar.modelData.name ? top : null;
+                return top && top.workspace && top.workspace.monitor
+                    && top.workspace.monitor.name === bar.modelData.name
+                    && bar.activeSpace !== null
+                    && top.workspace.name === bar.activeSpace.name ? top : null;
             }
             readonly property string focusedClass: focused && focused.lastIpcObject
                 ? (focused.lastIpcObject["class"] || "") : ""
@@ -119,7 +122,21 @@ Scope {
                                 && modelData.toplevels.values.length > 0
                             readonly property bool hovered: touch.containsMouse
 
-                            Layout.preferredWidth: Math.max(root.cell, name.implicitWidth + 20)
+                            // The window the workspace last focused, else its first.
+                            readonly property var lead: {
+                                const windows = modelData.toplevels ? modelData.toplevels.values : [];
+                                if (windows.length === 0)
+                                    return null;
+                                const last = modelData.lastIpcObject ? String(modelData.lastIpcObject.lastwindow || "") : "";
+                                const bare = text => String(text).replace(/^0x/, "");
+                                return windows.find(top => bare(top.address) === bare(last)) || windows[0];
+                            }
+                            readonly property var leadEntry: lead && lead.lastIpcObject && lead.lastIpcObject["class"]
+                                ? DesktopEntries.heuristicLookup(lead.lastIpcObject["class"]) : null
+                            readonly property string leadIcon: leadEntry && leadEntry.icon
+                                ? Quickshell.iconPath(leadEntry.icon, true) : ""
+
+                            Layout.preferredWidth: Math.max(root.cell, name.implicitWidth + 20 + (leadImage.visible ? 22 : 0))
                             Layout.fillHeight: true
 
                             Rectangle {
@@ -153,8 +170,9 @@ Scope {
                             Text {
                                 id: name
 
-                                anchors.centerIn: parent
+                                anchors.verticalCenter: parent.verticalCenter
                                 anchors.verticalCenterOffset: 1
+                                x: (parent.width - (width + (leadImage.visible ? 22 : 0))) / 2
                                 text: cellItem.modelData.name
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 14
@@ -164,8 +182,24 @@ Scope {
                                     : cellItem.hovered ? Theme.textPrimary : Theme.textMuted
                             }
 
+                            Image {
+                                id: leadImage
+
+                                visible: cellItem.leadIcon !== ""
+                                x: name.x + name.width + 6
+                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.verticalCenterOffset: 1
+                                width: 16
+                                height: 16
+                                source: cellItem.leadIcon
+                                sourceSize.width: 32
+                                sourceSize.height: 32
+                                fillMode: Image.PreserveAspectFit
+                                opacity: cellItem.active ? 1 : 0.75
+                            }
+
                             Rectangle {
-                                visible: cellItem.occupied
+                                visible: cellItem.occupied && !leadImage.visible
                                 x: parent.width / 2 - 2
                                 y: parent.height - 7
                                 width: 4
@@ -263,8 +297,8 @@ Scope {
 
                             required property var modelData
 
-                            Layout.preferredWidth: 18
-                            Layout.preferredHeight: 18
+                            Layout.preferredWidth: 22
+                            Layout.preferredHeight: 22
                             Layout.alignment: Qt.AlignVCenter
 
                             Image {
@@ -311,13 +345,13 @@ Scope {
                         property bool visibleGlyph: true
 
                         visible: visibleGlyph
-                        Layout.preferredWidth: visibleGlyph ? 20 : 0
+                        Layout.preferredWidth: visibleGlyph ? 26 : 0
                         Layout.fillHeight: true
 
                         Text {
                             anchors.centerIn: parent
                             text: glyph.text
-                            font: Theme.glyphSmall
+                            font: Theme.glyphMedium
                             color: area.containsMouse ? Theme.textPrimary : glyph.color
                         }
 
@@ -380,7 +414,7 @@ Scope {
                         Text {
                             text: Qt.formatTime(clock.date, "HH:mm")
                             font.family: Theme.fontFamily
-                            font.pixelSize: 13
+                            font.pixelSize: 15
                             font.weight: Font.DemiBold
                             color: Theme.accentSoft
                         }
@@ -388,7 +422,7 @@ Scope {
                         Text {
                             text: Qt.formatDate(clock.date, "yyyy-MM-dd")
                             font.family: Theme.fontFamily
-                            font.pixelSize: 9
+                            font.pixelSize: 11
                             color: Theme.textMuted
                         }
                     }
