@@ -29,6 +29,13 @@ compare changed files with the last synchronized checksum, regardless of file
 timestamps. Reconcile differences before retrying; `--force` explicitly discards
 one side. Pass exact home-relative paths when other files in a component are
 outside the task.
+Two exceptions keep the machines apart without a branch. Files an application
+rewrites itself are listed in `apply-config-ignore`: they are copied once when
+missing and never compared, overwritten or captured afterwards (btop.conf).
+Values that belong to one machine, such as `PROJECTS_DIR` or private Go modules,
+go in `~/.config/dotfiles/local.env`, which is shell syntax, never deployed and
+never committed; `.zsh_profile` and `tmux-sus` read it. Do not put employer
+or host-specific details in this public repository.
 Follow the shared [managed-configuration procedure](.agents/knowledge/machine.md)
 for all machine changes, including requests made from another project.
 

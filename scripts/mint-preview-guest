@@ -82,7 +82,7 @@ def handle(request):
         for identifier in request["ids"]:
             if type(identifier) is not int or identifier <= 0:
                 raise ValueError("Invalid i3 container ID")
-            run("i3-msg", "-q", f'[con_id={identifier} workspace="^5$" class="^Alacritty$"] kill')
+            run("i3-msg", "-q", f'[con_id={identifier} workspace="^5$" class="^com.mitchellh.ghostty$"] kill')
         return None
     if action == "state":
         panels, launcher = desktop_windows()

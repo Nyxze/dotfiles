@@ -48,6 +48,8 @@ exec --no-startup-id ~/.local/scripts/croissant-nightlight apply
 exec --no-startup-id ~/.local/scripts/croissant-bookmarks
 exec --no-startup-id sh -c 'sleep 4; exec "$HOME/.local/scripts/croissant-welcome"'
 exec_always --no-startup-id xsetroot -cursor_name left_ptr
+# Caps Lock acts as Ctrl, as on Hyprland (kb_options = caps:ctrl_modifier).
+exec_always --no-startup-id setxkbmap -option caps:ctrl_modifier
 exec_always --no-startup-id $desktop watch
 exec_always --no-startup-id ~/.local/scripts/i3-workspace-panel-watchdog
 
@@ -55,7 +57,7 @@ exec --no-startup-id sh -c 'export I3SOCK="$(i3 --get-socketpath)"; exec "$HOME/
 
 ## Apps
 #: Terminal
-bindsym $mod+Return exec --no-startup-id sh -c 'command -v ghostty >/dev/null && exec ghostty || exec alacritty --config-file "$HOME/.config/alacritty/croissant.toml"'
+bindsym $mod+Return exec --no-startup-id ghostty
 #: Files
 bindsym $mod+e exec nautilus
 #: Launch an app

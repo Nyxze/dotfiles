@@ -204,6 +204,44 @@ class ManagedHome(unittest.TestCase):
         self.assertEqual((live / "profile").read_text(), "personal profile setting\n")
         self.assertFalse((self.home / ".local/state").exists())
 
+    def ignore(self, *paths):
+        (self.repo / "apply-config-ignore").write_text("# app-owned\n" + "\n".join(paths) + "\n")
+
+    def test_ignored_file_is_copied_once_and_then_left_alone(self):
+        self.ignore(".config/example/common")
+        self.assertEqual(self.run_command("apply-config", "example").returncode, 0)
+        live = self.home / ".config/example/common"
+        self.assertEqual(live.read_text(), "common\n")
+
+        live.write_text("rewritten by the application\n")
+        self.common_file.write_text("new repository version\n")
+        result = self.run_command("apply-config", "example")
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(live.read_text(), "rewritten by the application\n")
+        state = (self.home / ".local/state/dotfiles/deployed-files/arch-hyprland").read_text()
+        self.assertNotIn(".config/example/common", state)
+        self.assertIn(".config/example/profile", state)
+
+    def test_ignored_file_dropped_from_old_state_is_not_removed(self):
+        self.assertEqual(self.run_command("apply-config", "example").returncode, 0)
+        self.ignore(".config/example/common")
+        self.common_file.unlink()
+        result = self.run_command("apply-config", "example")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue((self.home / ".config/example/common").exists())
+
+    def test_ignored_file_is_not_captured_and_dry_run_skips_it(self):
+        self.ignore(".config/example/common")
+        self.assertEqual(self.run_command("apply-config", "example").returncode, 0)
+        (self.home / ".config/example/common").write_text("application\n")
+        dry = self.run_command("apply-config", "--dry-run", "example")
+        self.assertEqual(dry.returncode, 0, dry.stdout + dry.stderr)
+        self.assertIn("skip .config/example/common", dry.stdout)
+        captured = self.run_command("capture-config", "example")
+        self.assertEqual(captured.returncode, 0, captured.stdout + captured.stderr)
+        self.assertEqual(self.common_file.read_text(), "common\n")
+
     def test_mint_profile_deploy_is_idempotent(self):
         environment = os.environ.copy()
         environment["HOME"] = str(self.home)

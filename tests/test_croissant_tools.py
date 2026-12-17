@@ -846,7 +846,7 @@ class UpdateTests(SandboxTest):
 
 class DoctorTests(SandboxTest):
     ARCH_CORE = ("Hyprland", "hyprctl", "qs", "rofi", "notify-send", "hyprpaper", "ghostty", "wl-copy")
-    MINT_CORE = ("i3", "picom", "rofi", "notify-send", "feh", "alacritty", "xclip")
+    MINT_CORE = ("i3", "picom", "rofi", "notify-send", "feh", "ghostty", "xclip")
 
     def provide(self, names):
         for name in names:
@@ -884,11 +884,11 @@ class DoctorTests(SandboxTest):
         self.assertEqual(rows["wf-recorder"][4], "pacman -S wf-recorder")
         self.assertEqual(rows["night-light"][4], "pacman -S hyprsunset")
 
-    def test_alternatives_count_as_present(self):
-        self.provide(("rofi", "notify-send", "i3", "picom", "feh", "xclip", "alacritty"))
+    def test_terminal_is_ghostty(self):
+        self.provide(("rofi", "notify-send", "i3", "picom", "feh", "xclip", "ghostty"))
         _, rows = self.doctor("--profile", "mint-xfce")
         self.assertEqual(rows["terminal"][0], "ok")
-        self.sb.remove("alacritty")
+        self.sb.remove("ghostty")
         result, rows = self.doctor("--profile", "mint-xfce")
         self.assertEqual((result.returncode, rows["terminal"][0]), (1, "miss"))
 

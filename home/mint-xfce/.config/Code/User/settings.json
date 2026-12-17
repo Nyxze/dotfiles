@@ -38,7 +38,7 @@
         },
         "namespace": "#f19216",
         "variable.signature": "#DCDCAA",
-        "variable.readonly.defaultLibrary":"#569CD6",
+        "variable.readonly.defaultLibrary": "#569CD6",
         // "interface": "#b8d7a3"
       }
     }
@@ -168,6 +168,15 @@
       ],
       "commands": [
         "workbench.action.quickOpen"
+      ]
+    },
+    {
+      "before": [
+        "g",
+        "i"
+      ],
+      "commands": [
+        "editor.action.goToImplementation"
       ]
     }
   ],
@@ -308,5 +317,7 @@
     "scminput": false
   },
   "security.workspace.trust.untrustedFiles": "open",
-  "editor.accessibilitySupport": "off"
+  "editor.accessibilitySupport": "off",
+  "security.promptForLocalFileProtocolHandling": false,
+  "git.enableSmartCommit": true
 }

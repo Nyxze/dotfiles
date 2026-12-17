@@ -136,6 +136,22 @@ hash_selected_sources() {
     done < <(sha256sum --zero -- "${paths[@]}")
 }
 
+# Files an application rewrites itself (btop.conf, ...) are listed one per line
+# in apply-config-ignore at the repository root, as paths relative to the home
+# directory. They are copied once, when missing, and from then on are never
+# compared, overwritten, removed, recorded or captured.
+load_seed_only() {
+    local repo_root="$1" seed_name="$2" line
+    local -n seed="$seed_name"
+    local file="$repo_root/apply-config-ignore"
+    [ -r "$file" ] || return 0
+    while IFS= read -r line || [ -n "$line" ]; do
+        line=${line%%#*}
+        line=$(printf '%s' "$line" | awk '{$1=$1; print}')
+        [ -n "$line" ] && seed["$line"]=1
+    done < "$file"
+}
+
 collect_layer() {
     local root="$1" layer="$2" sources_name="$3" layers_name="$4"
     local -n layer_sources="$sources_name" layer_names="$layers_name"
@@ -178,12 +194,17 @@ deployed_file_matches() {
 
 run_deploy() {
     local repo_root="$1" profile="$2" state_file="$3" dry_run="$4"
-    local -A sources=() layers=() previous=() next=() source_hashes=()
+    local -A sources=() layers=() previous=() next=() source_hashes=() seed_only=() left_alone=()
     local relative source destination component action failed=0
 
     collect_layer "$repo_root" common sources layers
     collect_layer "$repo_root" "$profile" sources layers
+    load_seed_only "$repo_root" seed_only
     load_state "$state_file" previous
+    for relative in "${!seed_only[@]}"; do
+        unset 'previous[$relative]'
+        [ -n "${sources[$relative]+x}" ] && [ -e "$HOME/$relative" ] && left_alone["$relative"]=1
+    done
     for relative in "${!previous[@]}"; do
         next["$relative"]="${previous[$relative]}"
     done
@@ -192,6 +213,7 @@ run_deploy() {
         component=$(component_for "$relative")
         selected "$component" "$relative" || continue
         mark_seen "$component" "$relative"
+        [ -n "${left_alone[$relative]+x}" ] && continue
         source=${sources[$relative]}
         destination="$HOME/$relative"
         if [ "$FORCE" -ne 1 ] && ! guard_file "$component: $relative" "$source" "$destination" "${previous[$relative]-}"; then
@@ -222,7 +244,9 @@ run_deploy() {
             component=$(component_for "$relative")
             selected "$component" "$relative" || continue
             destination="$HOME/$relative"
-            if [ ! -e "$destination" ]; then
+            if [ -n "${left_alone[$relative]+x}" ]; then
+                action=skip
+            elif [ ! -e "$destination" ]; then
                 action=create
             elif deployed_file_matches "${sources[$relative]}" "$destination"; then
                 action=keep
@@ -249,6 +273,7 @@ run_deploy() {
     for relative in "${!sources[@]}"; do
         component=$(component_for "$relative")
         selected "$component" "$relative" || continue
+        [ -n "${left_alone[$relative]+x}" ] && continue
         source=${sources[$relative]}
         destination="$HOME/$relative"
         mkdir -p "$(dirname "$destination")"
@@ -259,8 +284,12 @@ run_deploy() {
             echo "✗ $component: $relative was not copied correctly." >&2
             return 1
         fi
-        next["$relative"]="${source_hashes[$relative]}"
-        echo "✓ $component: $relative (${layers[$relative]})"
+        if [ -n "${seed_only[$relative]+x}" ]; then
+            echo "✓ $component: $relative (${layers[$relative]}, copied once: the application owns it)"
+        else
+            next["$relative"]="${source_hashes[$relative]}"
+            echo "✓ $component: $relative (${layers[$relative]})"
+        fi
     done
 
     for relative in "${!previous[@]}"; do
@@ -282,12 +311,16 @@ run_deploy() {
 
 run_capture() {
     local repo_root="$1" profile="$2" state_file="$3"
-    local -A sources=() layers=() previous=() next=()
+    local -A sources=() layers=() previous=() next=() seed_only=()
     local relative source destination component failed=0
 
     collect_layer "$repo_root" common sources layers
     collect_layer "$repo_root" "$profile" sources layers
+    load_seed_only "$repo_root" seed_only
     load_state "$state_file" previous
+    for relative in "${!seed_only[@]}"; do
+        unset 'previous[$relative]'
+    done
     for relative in "${!previous[@]}"; do
         next["$relative"]="${previous[$relative]}"
     done
@@ -296,6 +329,7 @@ run_capture() {
         component=$(component_for "$relative")
         selected "$component" "$relative" || continue
         mark_seen "$component" "$relative"
+        [ -n "${seed_only[$relative]+x}" ] && continue
         source="$HOME/$relative"
         destination=${sources[$relative]}
         [ -e "$source" ] || continue
@@ -310,6 +344,7 @@ run_capture() {
     for relative in "${!sources[@]}"; do
         component=$(component_for "$relative")
         selected "$component" "$relative" || continue
+        [ -n "${seed_only[$relative]+x}" ] && continue
         source="$HOME/$relative"
         destination=${sources[$relative]}
         [ -e "$source" ] || continue

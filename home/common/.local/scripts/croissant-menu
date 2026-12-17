@@ -258,10 +258,6 @@ class Env:
         script = shlex.join(argv) if "--hold" in argv else f"{shlex.join(argv)}; printf '\\n'; read -r _"
         if self.which("ghostty"):
             return ["ghostty", f"--title={title}", "-e", "sh", "-c", script]
-        if self.which("alacritty"):
-            conf = os.path.expanduser("~/.config/alacritty/croissant.toml")
-            extra = ["--config-file", conf] if os.path.exists(conf) else []
-            return ["alacritty", *extra, "--title", title, "-e", "sh", "-c", script]
         return ["x-terminal-emulator", "-e", "sh", "-c", script]
 
     def drun(self):

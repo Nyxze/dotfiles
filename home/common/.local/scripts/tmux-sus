@@ -2,6 +2,13 @@
 # Quick session launcher for local projects, with an SSH-host mode.
 set -uo pipefail
 
+# Machine-local settings (never deployed): PROJECTS_DIR is where the projects
+# live, ~/stuff unless ~/.config/dotfiles/local.env says otherwise.
+local_env="${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/local.env"
+# shellcheck disable=SC1090
+[ -r "$local_env" ] && . "$local_env"
+projects_dir=${PROJECTS_DIR:-$HOME/stuff}
+
 switch() {
     if [ -z "${TMUX:-}" ]; then
         tmux attach-session -t "=$1:"
@@ -36,7 +43,7 @@ folder_rows() {
     while IFS= read -r folder; do
         label="~${folder#"$HOME"}"
         printf 'folder:%s\t \t󰉋\t%s\t\n' "$folder" "$label"
-    done < <(find "$HOME/stuff" -mindepth 1 -maxdepth 1 -type d | sort)
+    done < <(find "$projects_dir" -mindepth 1 -maxdepth 1 -type d | sort)
 }
 
 host_rows() {

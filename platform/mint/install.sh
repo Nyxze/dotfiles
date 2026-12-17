@@ -156,7 +156,7 @@ set_xfce_helper() {
 configure_desktop_defaults() {
     set_xfce_helper WebBrowser brave
     set_xfce_helper FileManager nautilus
-    set_xfce_helper TerminalEmulator "$(command -v ghostty >/dev/null && echo ghostty || echo alacritty)"
+    set_xfce_helper TerminalEmulator ghostty
 
     xdg-mime default brave-browser.desktop x-scheme-handler/http
     xdg-mime default brave-browser.desktop x-scheme-handler/https

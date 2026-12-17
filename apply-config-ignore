@@ -1,0 +1,5 @@
+# Files an application rewrites itself, so a deployment must not fight it.
+# One path per line, relative to the home directory. apply-config copies such
+# a file only when it is missing and never compares, overwrites or removes it;
+# capture-config never reads it.
+.config/btop/btop.conf

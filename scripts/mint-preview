@@ -188,7 +188,7 @@ def check_desktop(state, directory):
             report = inspect()
             if number == 5:
                 terminals.update(window["id"] for window in windows(report)
-                                 if window["window_properties"].get("class") == "Alacritty")
+                                 if window["window_properties"].get("class") == "com.mitchellh.ghostty")
             if verify_layout(report, number, output) and (count is None or len(windows(report)) == count):
                 return report
         try:

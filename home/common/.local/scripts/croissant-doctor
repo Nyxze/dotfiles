@@ -150,7 +150,7 @@ collect() {
         check Core core rofi rofi rofi rofi
         check Core core notify-send notify-send libnotify-bin libnotify
         check Core core hyprpaper hyprpaper hyprpaper hyprpaper
-        check Core core terminal "ghostty|alacritty" alacritty ghostty
+        check Core core terminal ghostty ghostty ghostty
         check Core core wl-copy wl-copy wl-clipboard wl-clipboard
         check Tools opt grim grim grim grim
         check Tools opt slurp slurp slurp slurp
@@ -166,7 +166,7 @@ collect() {
         check Core core rofi rofi rofi rofi
         check Core core notify-send notify-send libnotify-bin libnotify
         check Core core feh feh feh feh
-        check Core core terminal "ghostty|alacritty" alacritty ghostty
+        check Core core terminal ghostty ghostty ghostty
         check Core core xclip xclip xclip xclip
         check Tools opt quickshell "qs|quickshell" quickshell quickshell
         check Tools opt maim maim maim maim

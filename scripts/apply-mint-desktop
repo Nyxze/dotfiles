@@ -5,7 +5,7 @@ print_usage() {
     cat <<'EOF'
 Usage: scripts/apply-mint-desktop [--dry-run | --apply]
 
-Preview changes to the i3, Croissant, Alacritty, and Rofi desktop files in your home.
+Preview changes to the i3, Croissant, and Rofi desktop files in your home.
 Run with --apply on Linux Mint to copy the files after checking for conflicts.
 Run as the desktop user from a repository checkout or extracted archive.
 Apply requires rsync. The new autostart entry takes effect on the next Xfce login.
@@ -51,7 +51,6 @@ croissant=.config/quickshell/croissant
 [[ -f "$repo_root/home/common/$croissant/qmldir" ]] || fail 'Missing the shared Croissant module.'
 
 paths=(
-    .config/alacritty/croissant.toml
     .config/autostart/i3.desktop
     .config/i3/config
     .config/picom/picom.conf

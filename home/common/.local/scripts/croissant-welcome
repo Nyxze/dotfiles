@@ -59,14 +59,11 @@ if [ "$only_print" = 0 ] && { [ ! -t 1 ] || [ ! -t 0 ]; }; then
     self=$(command -v "$0" 2>/dev/null || echo "$0")
     args=()
     [ "$force" = 1 ] && args+=(--force)
-    for term in "${TERMINAL:-}" ghostty alacritty xfce4-terminal xterm; do
+    for term in "${TERMINAL:-}" ghostty xfce4-terminal xterm; do
         [ -n "$term" ] && command -v "${term%% *}" >/dev/null 2>&1 || continue
         case ${term##*/} in
             ghostty) exec $term --class=dev.croissant.welcome --title=croissant-welcome \
                 --window-width=84 --window-height=26 -e "$self" "${args[@]}" ;;
-            alacritty) exec $term --class croissant-welcome --title croissant-welcome \
-                -o window.dimensions.columns=84 -o window.dimensions.lines=26 \
-                -e "$self" "${args[@]}" ;;
             xfce4-terminal) exec $term --title=croissant-welcome --geometry=84x26 \
                 -x "$self" "${args[@]}" ;;
             *) exec $term -T croissant-welcome -e "$self" "${args[@]}" ;;

@@ -56,8 +56,8 @@ detected platform installer. Arch continues to install its complete Hyprland
 desktop and publishes the SDDM theme. Mint installs its terminal and Xfce/i3
 dependencies with APT and does not run `scripts/install-system.sh`.
 
-Mint provisions Nautilus and Alacritty alongside the Xfce stack. The installer
-sets Brave, Nautilus, and Alacritty as Xfce preferred applications, mirrors the
+Mint provisions Nautilus and Ghostty alongside the Xfce stack. The installer
+sets Brave, Nautilus, and Ghostty as Xfce preferred applications, mirrors the
 browser and directory handlers through XDG MIME defaults, and applies the shared
 Croissant GTK4/Nautilus styling.  Nautilus is the only file manager on both profiles.
 

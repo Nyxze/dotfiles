@@ -29,6 +29,10 @@ function zvm_config() {
 
 bindkey -s ^f "tmux-sus\n"
 
+# Machine-local variables (PROJECTS_DIR, private Go modules, ...). Never deployed
+# and never committed: write them to ~/.config/dotfiles/local.env.
+[[ -r "${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/local.env" ]] && source "${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/local.env"
+
 addToPathFront "$HOME/.local/bin"
 if (( $+commands[go] )); then
     addToPath "$(go env GOBIN)"

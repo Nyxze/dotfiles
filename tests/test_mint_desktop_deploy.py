@@ -12,7 +12,6 @@ IS_MINT = platform.freedesktop_os_release().get("ID") == "linuxmint"
 PERSONAL_SETTINGS = (
     ".ssh/config",
     ".config/Code/User/settings.json",
-    ".config/alacritty/alacritty.toml",
     ".config/autostart/nm-applet.desktop",
     ".config/ghostty/config",
     ".config/rofi/config.rasi",
@@ -52,7 +51,6 @@ class MintDesktopDeploy(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         for expected in (
-            ".config/alacritty/croissant.toml",
             ".config/i3/config",
             ".config/autostart/i3.desktop",
             ".config/quickshell/croissant/components/Panel.qml",
