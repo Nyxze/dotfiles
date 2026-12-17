@@ -203,6 +203,9 @@ def update(lock, outputs_changed, focused):
     try:
         if outputs_changed:
             reconcile(focused)
+            # feh paints one root pixmap: a new screen stays black until it is redrawn.
+            subprocess.run([str(Path.home() / ".local/scripts/croissant-wallpaper"), "apply"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
         command = tiling_command(i3("-t", "get_tree"))
         if command:
             dispatch([command])
