@@ -36,9 +36,8 @@ Scope {
 
     readonly property string themePath: Quickshell.env("HOME") + "/.config/theme/"
     readonly property string defaultWallpaperPath: themePath + "wallpapers/blackhole.jpg"
-    readonly property url defaultWallpaper: fileUrl(defaultWallpaperPath)
     readonly property var cameraPreset: cameraFile.loaded ? JSON.parse(cameraFile.text()) : null
-    readonly property string closeupSource: closeupFile.loaded ? closeupFile.text().trim() : ""
+    readonly property string panoramaSource: panoramaFile.loaded ? panoramaFile.text().trim() : ""
 
     property bool unlocking: false
     property real pullback: 0
@@ -70,9 +69,9 @@ Scope {
     }
 
     FileView {
-        id: closeupFile
+        id: panoramaFile
 
-        path: root.themePath + "scenes/blackhole-closeup.source"
+        path: root.themePath + "scenes/blackhole-panorama.source"
         printErrors: false
     }
 
@@ -147,7 +146,7 @@ Scope {
         root.activeWallpapers = {};
         root.wallpapersResolved = false;
         cameraFile.reload();
-        closeupFile.reload();
+        panoramaFile.reload();
         wallpaperQuery.running = true;
         activeQuery.running = true;
         session.locked = true;
@@ -240,8 +239,8 @@ Scope {
 
                 anchors.fill: parent
                 visible: surface.fallbackScene
-                video: visible ? root.assets + "scenes/blackhole.mp4" : ""
-                still: root.defaultWallpaper
+                video: visible ? root.assets + "scenes/blackhole-panorama.mp4" : ""
+                still: root.assets + "scenes/blackhole-panorama.jpg"
                 orbitModels: root.assets + "clouds/"
                 orbitFallback: root.assets + "greeter.png"
             }
@@ -252,9 +251,9 @@ Scope {
                 width: camera.closeupRect.width
                 height: camera.closeupRect.height
                 active: camera.ready && (!root.unlocking || opacity > 0)
-                    && root.closeupSource === root.basename(surface.desktopWallpaper)
+                    && root.panoramaSource === root.basename(surface.desktopWallpaper)
                 source: "../backdrop/VideoLoop.qml"
-                onLoaded: item.source = root.assets + "scenes/blackhole-closeup.mp4"
+                onLoaded: item.source = root.assets + "scenes/blackhole-panorama.mp4"
                 opacity: root.unlocking ? 0 : 1
 
                 Behavior on opacity {
@@ -324,13 +323,17 @@ Scope {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: clock.date.toLocaleString(Qt.locale(), "h:mm AP")
                         color: Theme.textPrimary
+                        style: Text.Outline
+                        styleColor: Theme.bgDeep
                         font: Theme.clock
                     }
 
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: Qt.formatDate(clock.date, "dddd d MMMM")
-                        color: Theme.textMuted
+                        color: Theme.textSecondary
+                        style: Text.Outline
+                        styleColor: Theme.bgDeep
                         font: Theme.label
                     }
                 }

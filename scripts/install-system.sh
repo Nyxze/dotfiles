@@ -72,12 +72,9 @@ stage() {
     done
 
     local scenes="${CROISSANT_SCENES_DIR:-$HOME/.config/theme/scenes}"
-    local scene=blackhole poster="$PALETTE/wallpapers/blackhole.jpg"
-    if [ -f "$scenes/blackhole-closeup.jpg" ]; then
-        scene=blackhole-closeup
-        poster="$scenes/blackhole-closeup.jpg"
-    fi
-    install -Dm644 "$poster" "$THEME/backdrop/blackhole.jpg"
+    local scene=blackhole-panorama
+    [ -f "$scenes/$scene.jpg" ] || scenes="$PALETTE/scenes"
+    install -Dm644 "$scenes/$scene.jpg" "$THEME/backdrop/blackhole.jpg"
     rm -f "$THEME/backdrop/blackhole.mp4"
     if [ -f "$scenes/$scene.mp4" ]; then
         install -Dm644 "$scenes/$scene.mp4" "$THEME/backdrop/blackhole.mp4"
@@ -96,6 +93,11 @@ publish() {
     sudo rsync -a --delete "$THEME/" "$DEST/"
     sudo install -Dm644 "$ROOT/system/sddm/sddm.conf.d/10-croissant.conf" \
         /etc/sddm.conf.d/10-croissant.conf
+    # The old managed drop-in sorts after 10-croissant.conf and overrides it.
+    local legacy=/etc/sddm.conf.d/10-endfield.conf
+    if cmp -s "$legacy" <(printf '[Theme]\nCurrent=endfield\n'); then
+        sudo rm -- "$legacy"
+    fi
     echo "✓ installed to $DEST, selected in /etc/sddm.conf.d/10-croissant.conf"
 }
 

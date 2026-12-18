@@ -4,6 +4,7 @@
 #   ./scripts/build-blackhole.sh [--still-only]
 #   ./scripts/build-blackhole.sh --wallpaper PATH [--still-only]
 #
+# The wallpaper mode builds blackhole-panorama.jpg and a matching native-resolution loop.
 # Blender bakes the gas of the accretion disc, scripts/blackhole/bh.c bends the
 # light through it and writes the frames, ffmpeg encodes a seamless loop. The
 # output goes to ~/.config/theme/scenes/ (blackhole.mp4 and blackhole.jpg); both

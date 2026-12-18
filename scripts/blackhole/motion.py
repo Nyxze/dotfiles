@@ -1,13 +1,15 @@
-"""Generate a locked-camera close-up and a periodic plasma motion pass."""
+"""Render the panoramic login scene and its periodic plasma motion."""
 
 import argparse
 import json
 import math
 from pathlib import Path
+import subprocess
 import sys
+import tempfile
 
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter
 
 SIZE = (3440, 1440)
 VIDEO_SIZE = (2064, 864)
@@ -15,18 +17,77 @@ FPS, SECONDS = 20, 24
 PRESET = Path(__file__).resolve().parents[2] / "home/common/.config/theme/blackhole-camera.json"
 
 
-def crop(wallpaper, output):
-    preset = json.loads(PRESET.read_text())
+def crop_box(preset):
+    width, height = SIZE
+    cx, cy = preset["x"] * width, preset["y"] * height
+    dx, dy = width / (2 * preset["zoom"]), height / (2 * preset["zoom"])
+    return cx - dx, cy - dy, cx + dx, cy + dy
+
+
+def crop_frame(wallpaper, preset):
     with Image.open(wallpaper) as image:
         if image.size != SIZE:
             raise SystemExit("The camera preset expects a 3440 × 1440 wallpaper.")
-        width, height = image.size
-        cx, cy = preset["x"] * width, preset["y"] * height
-        dx, dy = width / (2 * preset["zoom"]), height / (2 * preset["zoom"])
-        closeup = image.convert("RGB").resize(
-            SIZE, Image.Resampling.LANCZOS, box=(cx - dx, cy - dy, cx + dx, cy + dy)
+        return image.convert("RGB").resize(
+            SIZE, Image.Resampling.LANCZOS, box=crop_box(preset)
         )
-    closeup.save(output)
+
+
+def crop(wallpaper, output):
+    preset = json.loads(PRESET.read_text())
+    crop_frame(wallpaper, preset["motion"]).save(output)
+
+
+def motion_rect(preset):
+    left, top, _, _ = crop_box(preset)
+    x0, y0, x1, y1 = crop_box(preset["motion"])
+    zoom = preset["zoom"]
+    # Even coordinates keep the patch aligned when encoding YUV 4:2:0.
+    x, y, width, height = (2 * round(value * zoom / 2) for value in (
+        x0 - left, y0 - top, x1 - x0, y1 - y0
+    ))
+    if x < 0 or y < 0 or x + width > SIZE[0] or y + height > SIZE[1]:
+        raise ValueError("The motion crop must fit inside the panorama")
+    return x, y, width, height
+
+
+def panorama(wallpaper, directory, detail_video=None):
+    preset = json.loads(PRESET.read_text())
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    poster = crop_frame(wallpaper, preset)
+    poster.save(directory / "blackhole-panorama.jpg", quality=96, subsampling=0, optimize=True)
+    if detail_video is None:
+        return
+
+    x, y, width, height = motion_rect(preset)
+    duration = subprocess.check_output([
+        "ffprobe", "-v", "error", "-show_entries", "format=duration",
+        "-of", "default=noprint_wrappers=1:nokey=1", str(detail_video),
+    ], text=True).strip()
+    with tempfile.TemporaryDirectory() as work:
+        still = Path(work) / "still.png"
+        mask_path = Path(work) / "mask.png"
+        poster.save(still)
+        mask = Image.new("L", (width, height))
+        ImageDraw.Draw(mask).rectangle((16, 16, width - 17, height - 17), fill=255)
+        mask.filter(ImageFilter.GaussianBlur(8)).save(mask_path)
+        graph = (
+            "[0:v]scale=in_range=full:out_range=tv:out_color_matrix=bt709,format=yuv420p[base];"
+            f"[1:v]scale={width}:{height}:flags=lanczos,format=yuva420p[detail];"
+            "[detail][2:v]alphamerge=shortest=1[patch];"
+            f"[base][patch]overlay={x}:{y}:shortest=1[out]"
+        )
+        subprocess.run([
+            "ffmpeg", "-v", "error", "-y", "-filter_complex_threads", "2",
+            "-loop", "1", "-framerate", str(FPS), "-i", str(still),
+            "-i", str(detail_video), "-loop", "1", "-framerate", str(FPS), "-i", str(mask_path),
+            "-filter_complex", graph, "-map", "[out]", "-t", duration, "-an", "-c:v", "libx264",
+            "-threads", "6", "-preset", "fast", "-crf", "16", "-pix_fmt", "yuv420p",
+            "-colorspace", "bt709", "-color_trc", "bt709", "-color_primaries", "bt709",
+            "-movflags", "+faststart", str(directory / "blackhole-panorama.mp4"),
+        ], check=True)
+    (directory / "blackhole-panorama.source").write_text(Path(wallpaper).name + "\n")
 
 
 def smooth(low, high, value):
@@ -146,9 +207,15 @@ def main():
     crop_parser.add_argument("output")
     stream_parser = modes.add_parser("stream")
     stream_parser.add_argument("closeup")
+    panorama_parser = modes.add_parser("panorama")
+    panorama_parser.add_argument("wallpaper")
+    panorama_parser.add_argument("directory")
+    panorama_parser.add_argument("--motion")
     args = parser.parse_args()
     if args.mode == "crop":
         crop(args.wallpaper, args.output)
+    elif args.mode == "panorama":
+        panorama(args.wallpaper, args.directory, args.motion)
     else:
         stream(args.closeup)
 

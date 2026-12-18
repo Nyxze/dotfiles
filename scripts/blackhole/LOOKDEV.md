@@ -1,4 +1,4 @@
-# Black hole close-up
+# Black hole panorama
 
 The lock screen crops the active Hyprpaper image on each output. The camera
 preset applies to the wallpaper filenames in
@@ -6,18 +6,21 @@ preset applies to the wallpaper filenames in
 same centered cover crop as Hyprpaper. Other wallpapers fade in after
 authentication.
 
-Build the optional close-up loop from a local 3440 × 1440 copy of the wallpaper.
+Build the panoramic still and optional loop from a 3440 × 1440 wallpaper.
 
 ```sh
 CROISSANT_SCENES_DIR=/tmp/croissant-scenes ./scripts/build-blackhole.sh \
     --wallpaper "$HOME/.config/theme/blackhole-bar-3440x1440.png"
-python3 scripts/blackhole/review.py seam /tmp/croissant-scenes/blackhole-closeup.mp4
+python3 scripts/blackhole/review.py seam /tmp/croissant-scenes/blackhole-panorama.mp4
 ```
 
-The build produces a quality-96 JPEG, a 2064 × 864 MP4, and the source filename.
-It writes to `~/.config/theme/scenes/` by default. Keep the wallpaper source
-and its generated derivatives outside Git. Without the loop the lock screen
-uses the wallpaper directly for the close-up and camera movement.
+The build produces a quality-96 JPEG, a 3440 × 1440 MP4, and the source filename.
+The camera uses a 1.15× crop. The motion pass is rendered at 2064 × 864 in a
+separate crop around the accretion disc, then composited onto the full-resolution
+panorama with feathered edges. The architecture and sky retain their detail.
+Output goes to `~/.config/theme/scenes/` by default. The repository ships a seed
+render; local renders take precedence. Without the loop the lock screen uses
+the wallpaper directly for the camera movement.
 
 The close-up shows the near side of the disc flowing from right to left.
 The lensed far side follows the upper arc in the opposite apparent direction.

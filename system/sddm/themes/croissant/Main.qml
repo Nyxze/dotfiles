@@ -93,13 +93,17 @@ Item {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: Qt.formatTime(clock.now, "h:mm AP")
                 color: Theme.textPrimary
+                style: Text.Outline
+                styleColor: Theme.bgDeep
                 font: Theme.clock
             }
 
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: Qt.formatDate(clock.now, "dddd d MMMM")
-                color: Theme.textMuted
+                color: Theme.textSecondary
+                style: Text.Outline
+                styleColor: Theme.bgDeep
                 font: Theme.label
             }
         }
