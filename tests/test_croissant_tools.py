@@ -594,6 +594,14 @@ class WallpaperTests(SandboxTest):
     def test_list_starts_at_wire_then_alphabetical_and_skips_other_files(self):
         self.assertEqual(self.wp("list").stdout.split(), ["wire", "amber", "blueprint", "mono"])
 
+    def test_list_paths_includes_wallpapers_and_the_login_scene(self):
+        scene = self.dir.parent / "blackhole-bar-3440x1440.png"
+        scene.write_bytes(b"png")
+        rows = self.wp("list", "--paths").stdout.splitlines()
+        self.assertEqual(rows, [f"{name}\t{self.dir}/{name}.png"
+                                for name in ("wire", "amber", "blueprint", "mono")]
+                         + [f"scene\t{scene}"])
+
     def test_current_defaults_to_wire(self):
         self.assertEqual(self.wp("current").stdout, "wire\n")
 

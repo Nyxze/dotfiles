@@ -27,6 +27,7 @@ $XDG_STATE_HOME/croissant/wallpaper.
 
 Options:
   --dry-run   print what would run, change nothing
+  --paths     with list, include the image path after each name (tab-separated)
   -h, --help  show this help
 
 Tools: X11 feh. Wayland hyprpaper (through hyprctl).
@@ -35,6 +36,7 @@ USAGE
 }
 
 DRY=0
+PATHS=0
 CMD=next
 WANT=
 
@@ -44,6 +46,7 @@ while [ $# -gt 0 ]; do
         set) CMD=set; shift; WANT=${1:-}
              [ -n "$WANT" ] || { echo "croissant-wallpaper: set needs a name" >&2; exit 2; } ;;
         --dry-run) DRY=1 ;;
+        --paths) PATHS=1 ;;
         -h|--help) usage; exit 0 ;;
         *) echo "croissant-wallpaper: unknown argument '$1'" >&2; usage >&2; exit 2 ;;
     esac
@@ -189,7 +192,8 @@ apply_name() {
 }
 
 case $CMD in
-    list) catalogue | cut -f1 ;;
+    list)
+        if [ "$PATHS" = 1 ]; then catalogue; else catalogue | cut -f1; fi ;;
     current)
         name=$(current_name)
         [ -n "$name" ] || { echo "croissant-wallpaper: no wallpapers in $DIR" >&2; exit 1; }

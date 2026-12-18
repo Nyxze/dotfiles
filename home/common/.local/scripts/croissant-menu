@@ -26,6 +26,15 @@ TITLE = "Menu"
 GLYPH_FONT = "NotoMono Nerd Font Mono"  # fixed-width cells keep the labels aligned
 MUTED = "#8A99A6"
 SIBLING_DIR = os.path.dirname(os.path.realpath(__file__))
+GALLERY_THEME = """
+window { width: 900px; }
+mainbox { children: [inputbar, listview, message]; }
+listview { columns: 3; lines: 2; flow: horizontal; spacing: 6px; }
+element { orientation: vertical; children: [element-icon, element-text]; spacing: 6px; }
+element-icon { enabled: true; size: 240px; horizontal-align: 0.5; }
+element-text { horizontal-align: 0.5; }
+message { background-color: transparent; padding: 4px; }
+"""
 
 
 # --- the data model ---------------------------------------------------------
@@ -38,14 +47,15 @@ class Act:
     kind: str
     args: tuple = ()
     delay: float = 0.0  # let rofi leave the screen before a capture starts
+    stay: bool = False  # refresh the menu after the command completes
 
 
 def go(menu):
     return Act("menu", (menu,))
 
 
-def run(*argv, delay=0.0):
-    return Act("run", argv, delay)
+def run(*argv, delay=0.0, stay=False):
+    return Act("run", argv, delay, stay)
 
 
 def term(*argv):
@@ -83,6 +93,7 @@ class Item:
     probe: Probe = None
     confirm: str = ""  # non-empty: ask "<confirm>?" in a second level first
     flag: str = ""  # static "urgent" for destructive entries
+    image: str = ""
 
 
 @dataclass(frozen=True)
@@ -93,6 +104,8 @@ class Source:
     glyph: str
     act: tuple  # argv template; "{}" is replaced by the line
     current: tuple = ()  # command printing the line to mark as active
+    images: bool = False  # lines contain a name and a tab-separated image path
+    stay: bool = False
 
 
 @dataclass(frozen=True)
@@ -135,16 +148,16 @@ TREE = {
         Item("picker", "Colour picker", G["picker"], run("croissant-colorpick", delay=0.25)),
     )),
     "style": Menu("Style", (
-        Item("wallpaper-next", "Next wallpaper", G["next"], run("croissant-wallpaper", "next")),
-        Item("wallpaper-prev", "Previous wallpaper", G["prev"], run("croissant-wallpaper", "prev")),
+        Item("wallpaper-next", "Next wallpaper", G["next"], run("croissant-wallpaper", "next", stay=True)),
+        Item("wallpaper-prev", "Previous wallpaper", G["prev"], run("croissant-wallpaper", "prev", stay=True)),
         Item("wallpaper-pick", "Choose wallpaper", G["wallpaper"], go("wallpapers")),
         Item("nightlight", "Night light", G["night"], run("croissant-nightlight", "toggle"),
              Probe(("croissant-nightlight", "status"),
                    {"on": {"flag": "active"}}, {"on": "on", "off": "off"})),
     )),
     "wallpapers": Menu("Wallpaper", source=Source(
-        ("croissant-wallpaper", "list"), G["image"], ("croissant-wallpaper", "set", "{}"),
-        ("croissant-wallpaper", "current"))),
+        ("croissant-wallpaper", "list", "--paths"), G["image"], ("croissant-wallpaper", "set", "{}"),
+        ("croissant-wallpaper", "current"), images=True, stay=True)),
     "setup": Menu("Setup", (
         Item("sound", "Sound", G["sound"], qs("sidebar", "page", "output")),
         Item("network", "Network", G["network"], qs("sidebar", "page", "network")),
@@ -224,6 +237,16 @@ class Env:
                          stderr=subprocess.DEVNULL, start_new_session=True)
         return True
 
+    def run_and_wait(self, argv):
+        exe = self.which(argv[0])
+        if not exe:
+            self.notify(f"{argv[0]} is not installed")
+            return
+        try:
+            subprocess.run([exe, *argv[1:]], timeout=15, check=True)
+        except (OSError, subprocess.SubprocessError):
+            self.notify(f"{argv[0]} failed")
+
     def qs(self):
         return shutil.which("qs") or os.path.expanduser("~/.nix-profile/bin/qs")
 
@@ -233,9 +256,13 @@ class Env:
             self.notify("rofi is not installed")
             raise SystemExit(1)
         crumb_theme = f'textbox-crumb {{ str: "{crumb}"; }}' if crumb else "textbox-crumb { enabled: false; }"
+        gallery = any("\0icon\x1f" in row for row in rows)
         cmd = ["rofi", "-dmenu", "-i", "-no-custom", "-markup-rows", "-format", "i",
-               "-matching", "fuzzy", "-sort", "-sorting-method", "fzf", "-no-show-icons",
+               "-matching", "fuzzy", "-sort", "-sorting-method", "fzf",
+               "-show-icons" if gallery else "-no-show-icons",
                "-theme", THEME, "-theme-str", crumb_theme, "-p", prompt]
+        if gallery:
+            cmd += ["-theme-str", GALLERY_THEME, "-mesg", "Enter to apply   ·   Esc to return"]
         if selected is not None:
             cmd += ["-selected-row", str(selected)]
         if urgent:
@@ -289,14 +316,16 @@ def resolve(env, menu_id, tree=TREE):
     if menu.source is None:
         return menu
     out = env.capture(menu.source.argv)
-    names = [line for line in (out or "").splitlines() if line.strip()]
     if out is None:
         env.notify(f"{menu.source.argv[0]} is unavailable")
-    items = tuple(
-        Item(f"{menu_id}:{name}", name, menu.source.glyph,
-             Act("run", tuple(part.replace("{}", name) for part in menu.source.act)))
-        for name in names)
-    return Menu(menu.title, items, menu.source)
+    items = []
+    for line in (out or "").splitlines():
+        if not line.strip():
+            continue
+        name, _, image = line.partition("\t") if menu.source.images else (line, "", "")
+        act = run(*(part.replace("{}", name) for part in menu.source.act), stay=menu.source.stay)
+        items.append(Item(f"{menu_id}:{name}", name, menu.source.glyph, act, image=image))
+    return Menu(menu.title, tuple(items), menu.source)
 
 
 def effective(env, item):
@@ -327,9 +356,13 @@ def render(env, menu):
         label, glyph, badge, flag = effective(env, item)
         if current and same_name(item.label, current):
             flag = "active"
-        row = f"<span font_family='{GLYPH_FONT}'>{escape(glyph)}</span>  {escape(label)}"
+            if item.image:
+                badge = "current"
+        row = escape(label) if item.image else f"<span font_family='{GLYPH_FONT}'>{escape(glyph)}</span>  {escape(label)}"
         if badge:
             row += f"  <span foreground='{MUTED}'>{escape(badge)}</span>"
+        if item.image:
+            row += f"\0icon\x1f{item.image}"
         rows.append(row)
         if flag == "urgent":
             urgent.append(index)
@@ -381,7 +414,10 @@ def navigate(env, start="main", tree=TREE):
             continue
         rows, urgent, active = render(env, menu)
         crumb, prompt = breadcrumb(env, stack)
-        picked = env.choose(rows, crumb, prompt, remembered.get(menu_id), urgent, active)
+        selected = remembered.get(menu_id)
+        if selected is None and menu.source and active:
+            selected = active[0]
+        picked = env.choose(rows, crumb, prompt, selected, urgent, active)
         if picked is None:
             stack.pop()
             continue
@@ -393,6 +429,8 @@ def navigate(env, start="main", tree=TREE):
             stack.append(item.act.args[0])
         elif item.confirm and not menu_id.startswith("confirm/"):
             stack.append(confirm_id(menu_id, item.id))
+        elif item.act.stay:
+            env.run_and_wait(item.act.args)
         else:
             execute(env, item.act)
             return 0
@@ -408,6 +446,8 @@ def dump(tree=TREE):
                 "action": {"kind": item.act.kind, "args": list(item.act.args)}}
         if item.act.delay:
             data["action"]["delay"] = item.act.delay
+        if item.act.stay:
+            data["action"]["stay"] = True
         if item.confirm:
             data["confirm"] = item.confirm
         if item.probe:
@@ -420,6 +460,10 @@ def dump(tree=TREE):
         entry = {"title": menu.title, "items": [item_data(item) for item in menu.items]}
         if menu.source:
             entry["source"] = {"argv": list(menu.source.argv), "action": list(menu.source.act)}
+            if menu.source.images:
+                entry["source"]["images"] = True
+            if menu.source.stay:
+                entry["source"]["stay"] = True
         out[menu_id] = entry
     return out
 

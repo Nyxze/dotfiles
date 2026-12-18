@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,6 +43,11 @@ class FakeEnv:
 
     def spawn(self, argv, delay=0.0):
         self.spawned.append(argv)
+
+    def run_and_wait(self, argv):
+        self.spawned.append(list(argv))
+        if argv[:2] == ("croissant-wallpaper", "set"):
+            self.state[("croissant-wallpaper", "current")] = argv[2]
 
     def qs(self):
         return "qs"
@@ -150,13 +156,37 @@ class MenuBehaviour(unittest.TestCase):
         self.assertEqual(active, (night,))
 
     def test_wallpaper_list_comes_from_the_command_and_marks_the_current_one(self):
-        state = {("croissant-wallpaper", "list"): "wire\namber\nmono",
+        state = {("croissant-wallpaper", "list", "--paths"):
+                 "wire\t/wallpapers/wire.png\namber\t/wallpapers/amber.png\nmono\t/wallpapers/mono.png",
                  ("croissant-wallpaper", "current"): "amber"}
-        env = self.run_menu(["Style", "Choose wallpaper", "mono"], state=state)
-        self.assertEqual(env.spawned, [["croissant-wallpaper", "set", "mono"]])
+        env = self.run_menu(["Style", "Choose wallpaper", "mono", "wire", None, None, None], state=state)
+        self.assertEqual(env.spawned, [["croissant-wallpaper", "set", "mono"],
+                                       ["croissant-wallpaper", "set", "wire"]])
         rows, active = env.shown[2][2], env.shown[2][4]
         self.assertEqual(len(rows), 3)
         self.assertEqual(active, (1,))
+        self.assertIn("\0icon\x1f/wallpapers/amber.png", rows[1])
+        self.assertIn("current", rows[1])
+        self.assertEqual(env.shown[3][4], (2,))
+        self.assertEqual(env.shown[4][4], (0,))
+        self.assertEqual(env.shown[5][1], "Style")
+
+    def test_wallpaper_cycle_stays_in_style(self):
+        env = self.run_menu(["Style", "Next wallpaper", "Previous wallpaper", None, None])
+        self.assertEqual(env.spawned, [["croissant-wallpaper", "next"],
+                                       ["croissant-wallpaper", "prev"]])
+        self.assertEqual([shown[1] for shown in env.shown], ["Menu", "Style", "Style", "Style", "Menu"])
+
+    def test_wallpaper_rows_use_the_gallery_rofi_layout(self):
+        env = self.menu.Env()
+        with patch.object(self.menu.shutil, "which", return_value="/usr/bin/rofi"), \
+             patch.object(self.menu.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "0", "")) as call:
+            row = "scene\0icon\x1f/wallpapers/scene.png"
+            self.assertEqual(env.choose([row], "Menu › Style", "Wallpaper", selected=0, active=[0]), 0)
+            args, kwargs = call.call_args
+            self.assertIn("-show-icons", args[0])
+            self.assertIn(self.menu.GALLERY_THEME, args[0])
+            self.assertEqual(kwargs["input"], row)
 
     def test_restart_asks_first_and_cancel_runs_nothing(self):
         env = self.run_menu(["System", "Restart", "Cancel", None, None])
