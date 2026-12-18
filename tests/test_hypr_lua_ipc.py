@@ -41,6 +41,26 @@ class DisplayIPCExpressions(unittest.TestCase):
         expression = self.calls[-1][0][1]
         self.assertIn('mirror = "\\068\\080\\045\\049\\034"', expression)
 
+    def test_hdr_external_output_requests_ten_bit_color(self):
+        self.module["enable_external"]({
+            "name": "DP-2",
+            "description": "HDR external display",
+            "width": 3440,
+            "height": 1440,
+            "refreshRate": 240.08501,
+            "availableModes": ["3440x1440@240.09Hz"],
+            "hardwareDetails": {"hdr": True},
+        })
+        expression = self.calls[-1][0][1]
+        self.assertIn("bitdepth = 10", expression)
+
+    def test_sdr_external_output_keeps_default_bit_depth(self):
+        self.module["enable_external"]({
+            "name": "HDMI-A-1",
+            "hardwareDetails": {"hdr": False},
+        })
+        self.assertNotIn("bitdepth", self.calls[-1][0][1])
+
     def test_switching_mirror_target_unmirrors_first(self):
         apply_mirror = self.module["apply_mirror"]
         globals_ = apply_mirror.__globals__

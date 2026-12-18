@@ -71,7 +71,7 @@ def dispatch(expression, check=True):
         raise RuntimeError(result.stdout.strip() or result.stderr.strip())
 
 
-def set_monitor(output, mode=None, position=None, scale=None, disabled=False, mirror=None):
+def set_monitor(output, mode=None, position=None, scale=None, disabled=False, mirror=None, bitdepth=None):
     fields = [f"output = {lua_quote(output)}"]
     if disabled:
         fields.append("disabled = true")
@@ -85,6 +85,8 @@ def set_monitor(output, mode=None, position=None, scale=None, disabled=False, mi
                 f"mirror = {lua_quote(mirror or '')}",
             )
         )
+        if bitdepth is not None:
+            fields.append(f"bitdepth = {bitdepth}")
     lua_eval("hl.monitor({ " + ", ".join(fields) + " })")
 
 
@@ -114,7 +116,10 @@ def enable_external(monitor, position="auto-left"):
         if current in monitor.get("availableModes", []):
             mode = current.removesuffix("Hz")
     output = f'desc:{monitor["description"]}' if monitor.get("description") else monitor["name"]
-    set_monitor(output, mode, position, 1)
+    if monitor.get("hardwareDetails", {}).get("hdr"):
+        set_monitor(output, mode, position, 1, bitdepth=10)
+    else:
+        set_monitor(output, mode, position, 1)
 
 
 def apply_extend(internal, external):
