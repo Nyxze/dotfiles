@@ -1,93 +1,72 @@
 ---
 name: create-cli
 description: >
-  Design command-line interface parameters and UX: arguments, flags, subcommands,
-  help text, output formats, error messages, exit codes, prompts, config/env
-  precedence, and safe/dry-run behavior. Use when you’re designing a CLI spec
-  (before implementation) or refactoring an existing CLI’s surface area for
-  consistency, composability, and discoverability.
+  Design, implement, or revise a command-line interface, including small local
+  utilities and larger public or scriptable commands. Use when choosing command
+  names, arguments, flags, subcommands, defaults, help, output, error/exit
+  behavior, prompts, configuration, or safe operation. Skip routine use or
+  troubleshooting of an existing CLI when its interface is outside the task.
 ---
 
 # Create CLI
 
-Design CLI surface area (syntax + behavior), human-first, script-friendly.
+Use the [CLI guidelines](references/cli-guidelines.md) as a design reference.
+The commands people will actually run determine which conventions apply.
 
-## Do This First
+## Start with the task
 
-- Read [CLI guidelines](references/cli-guidelines.md) and apply them as the default rubric.
-- Upstream/full guidelines: https://clig.dev/ (propose changes: https://github.com/cli-guidelines/cli-guidelines)
-- Ask only the minimum clarifying questions needed to lock the interface.
+- Identify the user's objective and the common invocation. For an existing
+  project, inspect its commands, help, tests, installation and dependencies.
+  Preserve established conventions and existing callers.
+- Infer reversible defaults from the stated task and context. Ask a focused
+  question only when the answer materially changes the interface and is
+  unavailable from existing evidence.
+- Choose the smallest interface covering the real workflow. A single command
+  or flag may suffice. Use subcommands when operations have distinct inputs
+  or purposes. Give a default action an obvious meaning.
+- Keep host-specific values outside reusable source files. Discover available
+  interfaces, configuration and targets when possible. Accept explicit inputs
+  for cases where discovery cannot determine the desired value.
 
-## Clarify (fast)
+## Interface and behavior
 
-Ask, then proceed with best-guess defaults if user is unsure:
+- Use a familiar lowercase name and check for collisions. Provide `-h` and
+  `--help`, descriptions, useful defaults, a few realistic examples and units
+  or ranges for numerical arguments. Use a standard parser where appropriate.
+- Make common tasks short. Include each flag, subcommand or configuration
+  layer for a concrete use case. Features such as `--version`, completions,
+  config files, `--json`, `--quiet`, `--no-input` and explicit color controls
+  depend on distribution, consumers, and actual interactive or formatted
+  behavior.
+- Put results on stdout and errors on stderr. Report long-running operations
+  before waiting, include units and scope for measured values, and explain
+  missing data. Human output should identify the result and the next useful
+  action without requiring the reader to interpret raw command output.
+- Provide structured output when scripts consume the result. Keep its fields
+  stable and omit progress and presentation formatting from that stream.
+- Use conventional exit codes for invalid syntax and execution failures.
+  Define whether a reported finding changes the exit code. For diagnostic
+  commands, distinguish a completed measurement with an unhealthy result
+  from a failed measurement.
+- Validate input before side effects. Keep read-only operations read-only.
+  For state changes, make the affected resources clear and support the
+  appropriate confirmation, preview, or recovery mechanism. Bound waits and
+  cleanup, handle interruption, and respect existing authorization.
+- Prefer existing dependencies and native facilities. Detect optional tools
+  and report unavailable capabilities. Avoid a dependency or setup step that
+  adds no useful capability to the requested workflow.
 
-- Command name + one-sentence purpose.
-- Primary user: humans, scripts, or both.
-- Input sources: args vs stdin; files vs URLs; secrets (never via flags).
-- Output contract: human text, `--json`, `--plain`, exit codes.
-- Interactivity: prompts allowed? need `--no-input`? confirmations for destructive ops?
-- Config model: flags/env/config-file; precedence; XDG vs repo-local.
-- Platform/runtime constraints: macOS/Linux/Windows; single binary vs runtime.
+## Delivery
 
-## Deliverables (what to output)
+For a design-only request, return a specification sized to the task. Include
+usage, arguments, defaults, behaviors and example invocations. Add output
+schemas, configuration precedence, compatibility or destructive-operation
+rules when the interface needs them. Use a full command tree and contract for
+larger tools or public APIs.
 
-When designing a CLI, produce a compact spec the user can implement:
-
-- Command tree + USAGE synopsis.
-- Args/flags table (types, defaults, required/optional, examples).
-- Subcommand semantics (what each does; idempotence; state changes).
-- Output rules: stdout vs stderr; TTY detection; `--json`/`--plain`; `--quiet`/`--verbose`.
-- Error + exit code map (top failure modes).
-- Safety rules: `--dry-run`, confirmations, `--force`, `--no-input`.
-- Config/env rules + precedence (flags > env > project config > user config > system).
-- Shell completion story (if relevant): install/discoverability; generation command or bundled scripts.
-- 5–10 example invocations (common flows; include piped/stdin examples).
-
-## Default Conventions (unless user says otherwise)
-
-- `-h/--help` always shows help and ignores other args.
-- `--version` prints version to stdout.
-- Primary data to stdout; diagnostics/errors to stderr.
-- Add `--json` for machine output; consider `--plain` for stable line-based text.
-- Prompts only when stdin is a TTY; `--no-input` disables prompts.
-- Destructive operations: interactive confirmation + non-interactive requires `--force` or explicit `--confirm=...`.
-- Respect `NO_COLOR`, `TERM=dumb`; provide `--no-color`.
-- Handle Ctrl-C: exit fast; bounded cleanup; be crash-only when possible.
-
-## Templates (copy into your answer)
-
-### CLI spec skeleton
-
-Fill these sections, drop anything irrelevant:
-
-1. **Name**: `mycmd`
-2. **One-liner**: `...`
-3. **USAGE**:
-   - `mycmd [global flags] <subcommand> [args]`
-4. **Subcommands**:
-   - `mycmd init ...`
-   - `mycmd run ...`
-5. **Global flags**:
-   - `-h, --help`
-   - `--version`
-   - `-q, --quiet` / `-v, --verbose` (define exactly)
-   - `--json` / `--plain` (if applicable)
-6. **I/O contract**:
-   - stdout:
-   - stderr:
-7. **Exit codes**:
-   - `0` success
-   - `1` generic failure
-   - `2` invalid usage (parse/validation)
-   - (add command-specific codes only when actually useful)
-8. **Env/config**:
-   - env vars:
-   - config file path + precedence:
-9. **Examples**:
-   - …
-
-## Notes
-
-- Prefer recommending a parsing library (language-specific) only when asked; otherwise keep this skill language-agnostic.
-- If the request is “design parameters”, do not drift into implementation.
+For an implementation request, carry these decisions into the working command,
+help and required documentation. Verify the normal entry point with realistic
+inputs, invalid or missing inputs, dependency and operation failures, and any
+state changes. Use deterministic fixtures for platform-specific input where
+necessary. Run a live smoke test when possible. Follow the project's deployment
+procedure so the user can invoke the command in their normal environment.
