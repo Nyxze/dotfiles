@@ -118,17 +118,14 @@ are in `platform/*/packages`; `croissant doctor` reports what is missing.
 The Mint VM is driven by `scripts/mint-preview` and the Arch + Hyprland VM by
 `scripts/arch-preview` (see `docs/mint-preview.md`, `docs/arch-preview.md`). The
 lock screen, the SDDM greeter and the fallback hyprlock share one composition
-(globe backdrop, clock, date, user and host plate): change them together.
+(static wallpaper, clock, date, login controls): change them together.
 `./scripts/install-system.sh` must be re-run after the greeter changes, since
 the theme is copied into `/usr/share/sddm/themes`.
 
-The login scene (lock screen and greeter) is a black hole rendered ahead of
-time: `./scripts/build-blackhole.sh` bakes the gas with Blender, bends the light
-with `scripts/blackhole/bh.c` and encodes a loop into `~/.config/theme/scenes/`
-(generated; the rendered loop and its still are committed once as a seed so a
-machine without Blender has the scene, and listed in `apply-config-ignore` so a
-local rebuild is never overwritten). QML
-plays it through Qt Multimedia and falls back to the still, then to the orbit.
+The login screens use a static wallpaper and fixed login controls. The main
+lock screen reads the selected desktop wallpaper from `croissant-wallpaper path`.
+SDDM and the fallback hyprlock use `blackhole-bar-3440x1440.png`.
+The offline black hole render tools remain in `scripts/blackhole/`.
 
 ## Reloading and validation
 

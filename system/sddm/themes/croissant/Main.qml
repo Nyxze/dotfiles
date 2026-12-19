@@ -1,11 +1,7 @@
-import "backdrop"
 import "components"
 import QtQuick
 import QtQuick.Window
 
-// The greeter: a neutral ground, the clock, the login plate and the session
-// list. The composition deliberately echoes hyprlock — same clock, same well,
-// same position — so the lock screen and the login screen read as one surface.
 Item {
     id: root
 
@@ -19,9 +15,6 @@ Item {
     // disappearing: a greeter that blanks on submit reads as a crash.
     property bool busy: false
 
-    property string message: ""
-    property color messageColor: Theme.danger
-
     // The account to authenticate, as opposed to the name shown. A model role
     // is only reachable from inside a delegate, so the visible user writes it
     // here rather than the root reading it back out of the model.
@@ -31,7 +24,6 @@ Item {
         if (root.busy || root.userName === "")
             return;
         root.busy = true;
-        root.message = "";
         sddm.login(root.userName, field.password, root.sessionIndex);
     }
 
@@ -45,23 +37,10 @@ Item {
     Connections {
         target: sddm
 
-        function onLoginSucceeded() {
-            root.messageColor = Theme.success;
-            root.message = "Welcome";
-        }
-
         function onLoginFailed() {
             root.busy = false;
-            root.messageColor = Theme.danger;
-            root.message = "Authentication failed";
-            field.failed = true;
             field.clear();
             field.focusInput();
-        }
-
-        function onInformationMessage(message) {
-            root.messageColor = Theme.info;
-            root.message = message;
         }
     }
 
@@ -70,14 +49,11 @@ Item {
         color: Theme.bgDeep
     }
 
-    BlackHole {
-        id: scene
-
+    Image {
         anchors.fill: parent
-        video: Qt.resolvedUrl("backdrop/blackhole.mp4")
-        still: Qt.resolvedUrl("backdrop/blackhole.jpg")
-        orbitModels: Qt.resolvedUrl("backdrop/clouds/")
-        orbitFallback: Qt.resolvedUrl("ground.png")
+        source: Qt.resolvedUrl("ground.png")
+        fillMode: Image.PreserveAspectCrop
+        asynchronous: true
     }
 
     Column {
@@ -169,21 +145,8 @@ Item {
 
                     width: parent.width
                     busy: root.busy
-                    capsLock: keyboard.capsLock
-                    onPasswordChanged: scene.ping()
                     onAccepted: root.login()
                     onStepped: delta => root.stepSession(delta)
-                }
-
-                // Reserved whether or not there is anything to say, so the
-                // plate does not resize under the cursor on a failed attempt.
-                Text {
-                    width: parent.width
-                    height: Theme.space(4)
-                    text: root.message
-                    color: root.messageColor
-                    elide: Text.ElideRight
-                    font: Theme.bodySmall
                 }
             }
         }

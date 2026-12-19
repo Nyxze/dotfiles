@@ -24,7 +24,7 @@ WALLPAPERS = ROOT / "home/common/.config/theme/wallpapers"
 CORE_TOOLS = (
     "bash", "env", "sh", "date", "mkdir", "rm", "cat", "sed", "head", "tail",
     "grep", "awk", "sort", "cut", "tr", "basename", "dirname", "mktemp", "seq",
-    "sleep", "setsid", "timeout", "wc", "uname", "mv", "python3", "kill",
+    "sleep", "setsid", "timeout", "wc", "uname", "mv", "python3", "kill", "jq",
 )
 
 
@@ -656,14 +656,22 @@ class WallpaperTests(SandboxTest):
         self.assertFalse(self.state_file.exists())
 
     def test_wayland_goes_through_hyprpaper(self):
-        self.sb.stub("hyprctl")
+        self.sb.stub("hyprctl", """if [ "$1" = -j ]; then
+            echo '[{"name":"eDP-1"},{"name":"DP-2"}]'
+        fi""")
         self.sb.stub("pgrep", "exit 0", log=False)
         result = self.wp("set", "amber", env={"CROISSANT_SESSION": "wayland"})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(self.sb.called(f"hyprctl hyprpaper wallpaper ,{self.dir}/amber.png,cover"))
+        for output in ("eDP-1", "DP-2"):
+            self.assertTrue(self.sb.called(f"hyprctl hyprpaper wallpaper {output},{self.dir}/amber.png,cover"))
 
     def test_wayland_reports_a_hyprpaper_error(self):
-        self.sb.stub("hyprctl", 'echo "error: bad path" >&2; exit 1')
+        self.sb.stub("hyprctl", """if [ "$1" = -j ]; then
+            echo '[{"name":"eDP-1"},{"name":"DP-2"}]'
+        elif [ "$2" = wallpaper ]; then
+            case "$3" in DP-2,*) echo 'error: bad path' >&2; exit 1;; esac
+        fi""")
         self.sb.stub("pgrep", "exit 0", log=False)
         result = self.wp("set", "amber", env={"CROISSANT_SESSION": "wayland"})
         self.assertEqual(result.returncode, 1)

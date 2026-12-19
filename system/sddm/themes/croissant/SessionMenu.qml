@@ -44,9 +44,9 @@ Item {
             height: Theme.space(9)
             bottomRight: true
             chamfer: Theme.space(1)
-            color: Cursor.item === trigger ? Theme.bgRaised : Theme.bgPanel
-            borderColor: root.open ? Theme.accent : Theme.line
-            borderWidth: root.open || Cursor.item === trigger ? Theme.borderEmphasis : Theme.border
+            color: Theme.bgPanel
+            borderColor: Theme.line
+            borderWidth: Theme.border
 
             Text {
                 id: triggerGlyph
@@ -55,7 +55,7 @@ Item {
                 anchors.leftMargin: Theme.space(3)
                 anchors.verticalCenter: parent.verticalCenter
                 text: "󰆍"
-                color: root.open ? Theme.accent : Theme.textMuted
+                color: Theme.textMuted
                 font: Theme.glyphSmall
             }
 
@@ -84,10 +84,7 @@ Item {
 
             MouseArea {
                 anchors.fill: parent
-                hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onContainsMouseChanged: if (containsMouse)
-                    Cursor.item = trigger
                 onClicked: root.open = !root.open
             }
         }
@@ -123,23 +120,39 @@ Item {
                     Repeater {
                         model: root.model
 
-                        ListRow {
+                        Rectangle {
                             required property int index
                             required property string name
 
+                            readonly property bool selected: index === root.index
+
                             width: parent.width
-                            label: name
-                            glyph: "󰆍"
-                            selected: index === root.index
+                            height: Theme.space(9)
+                            color: selected ? Theme.bgRaised : "transparent"
 
                             onSelectedChanged: if (selected)
                                 root.currentName = name
                             Component.onCompleted: if (selected)
                                 root.currentName = name
 
-                            onActivated: {
-                                root.picked(index);
-                                root.close();
+                            Text {
+                                anchors.fill: parent
+                                anchors.leftMargin: Theme.space(3)
+                                anchors.rightMargin: Theme.space(3)
+                                verticalAlignment: Text.AlignVCenter
+                                text: parent.name
+                                elide: Text.ElideRight
+                                color: Theme.textPrimary
+                                font: Theme.body
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    root.picked(parent.index);
+                                    root.close();
+                                }
                             }
                         }
                     }

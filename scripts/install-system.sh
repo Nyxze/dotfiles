@@ -15,16 +15,10 @@ DEST=/usr/share/sddm/themes/croissant
 
 # Components that are already pure QtQuick and carry no Quickshell import, so
 # they cross over untouched.
-SHARED=(ChamferedRect BannerPlate IconButton ListRow LoginWell)
+SHARED=(ChamferedRect IconButton LoginWell)
 
 # The materials those components load.
 TEXTURES=(hatch hatch-dark)
-
-# The orbit backdrop travels as a directory rather than as a list of parts: its
-# components, its shaders and its baked clouds only mean anything together, and
-# the greeter and the shell's lock screen mount the same one.
-BACKDROP=(Orbit Globe Starfield PointCloud Trail BlackHole VideoLoop)
-BACKDROP_SHADERS=(globe cloud)
 
 stage() {
     # Theme.qml is a Quickshell singleton, and the greeter has no such module.
@@ -47,45 +41,13 @@ stage() {
         install -Dm644 "$PALETTE/$name.png" "$THEME/textures/$name.png"
     done
 
-    # The terrain still is one composed image rather than a tile, so it travels
-    # on its own rather than through the texture list. It is what the greeter
-    # falls back to when the shaders do not load.
-    install -Dm644 "$PALETTE/greeter.png" "$THEME/ground.png"
+    # Stage a single static wallpaper. Remove generated scene assets from the
+    # staged theme so rsync also removes them from the installed greeter.
+    install -Dm644 "$PALETTE/blackhole-bar-3440x1440.png" "$THEME/ground.png"
+    rm -rf -- "$THEME/backdrop"
+    rm -f -- "$THEME/components/BannerPlate.qml" "$THEME/components/ListRow.qml"
 
-    # The shaders are compiled where the shell reads them, then travel as
-    # artefacts: the greeter compiling its own copy is how the two surfaces end
-    # up running different builds of the same source.
-    "$ROOT/scripts/build-shaders.sh" >/dev/null
-
-    for name in "${BACKDROP[@]}"; do
-        install -Dm644 "$SHELL_DIR/backdrop/$name.qml" "$THEME/backdrop/$name.qml"
-    done
-
-    local shader stage
-    for shader in "${BACKDROP_SHADERS[@]}"; do
-        for stage in vert frag; do
-            install -Dm644 "$SHELL_DIR/backdrop/shaders/$shader.$stage" \
-                "$THEME/backdrop/shaders/$shader.$stage"
-            install -Dm644 "$SHELL_DIR/backdrop/shaders/$shader.$stage.qsb" \
-                "$THEME/backdrop/shaders/$shader.$stage.qsb"
-        done
-    done
-
-    local scenes="${CROISSANT_SCENES_DIR:-$HOME/.config/theme/scenes}"
-    local scene=blackhole-panorama
-    [ -f "$scenes/$scene.jpg" ] || scenes="$PALETTE/scenes"
-    install -Dm644 "$scenes/$scene.jpg" "$THEME/backdrop/blackhole.jpg"
-    rm -f "$THEME/backdrop/blackhole.mp4"
-    if [ -f "$scenes/$scene.mp4" ]; then
-        install -Dm644 "$scenes/$scene.mp4" "$THEME/backdrop/blackhole.mp4"
-    fi
-
-    install -dm755 "$THEME/backdrop/clouds"
-    install -m644 "$PALETTE"/clouds/*.png "$THEME/backdrop/clouds/"
-
-    echo "✓ staged ${#SHARED[@]} component(s), ${#TEXTURES[@]} texture(s)," \
-         "${#BACKDROP[@]} backdrop part(s), $(( ${#BACKDROP_SHADERS[@]} * 2 )) shader(s)," \
-         "the ground and the palette"
+    echo "✓ staged ${#SHARED[@]} component(s), ${#TEXTURES[@]} texture(s), the wallpaper and the palette"
 }
 
 publish() {

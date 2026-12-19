@@ -26,6 +26,9 @@ TITLE = "Menu"
 GLYPH_FONT = "NotoMono Nerd Font Mono"  # fixed-width cells keep the labels aligned
 MUTED = "#8A99A6"
 SIBLING_DIR = os.path.dirname(os.path.realpath(__file__))
+WALLPAPER_DIR = os.environ.get("CROISSANT_WALLPAPER_DIR") or os.path.join(
+    os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "theme", "wallpapers"
+)
 GALLERY_THEME = """
 window { width: 900px; }
 mainbox { children: [inputbar, listview, message]; }
@@ -151,6 +154,7 @@ TREE = {
         Item("wallpaper-next", "Next wallpaper", G["next"], run("croissant-wallpaper", "next", stay=True)),
         Item("wallpaper-prev", "Previous wallpaper", G["prev"], run("croissant-wallpaper", "prev", stay=True)),
         Item("wallpaper-pick", "Choose wallpaper", G["wallpaper"], go("wallpapers")),
+        Item("wallpaper-folder", "Open wallpaper folder", G["image"], run("xdg-open", WALLPAPER_DIR)),
         Item("nightlight", "Night light", G["night"], run("croissant-nightlight", "toggle"),
              Probe(("croissant-nightlight", "status"),
                    {"on": {"flag": "active"}}, {"on": "on", "off": "off"})),

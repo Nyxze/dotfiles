@@ -3,8 +3,7 @@
 set -euo pipefail
 
 NAME=croissant-wallpaper
-# The wallpaper of the login scene, so the lock dissolves into it. A profile
-# can pick another with CROISSANT_WALLPAPER_DEFAULT.
+# A profile can pick another default with CROISSANT_WALLPAPER_DEFAULT.
 DEFAULT=${CROISSANT_WALLPAPER_DEFAULT:-blackhole}
 FALLBACK=wire
 
@@ -86,8 +85,7 @@ session() {
 catalogue() {
     local file name ext scene
     [ -d "$DIR" ] || return 0
-    # The login scene (black hole over the concrete landscape) lives with the
-    # theme assets, since the lock and the greeter read it from there too.
+    # The panoramic wallpaper is also used by the SDDM greeter.
     scene=$(dirname -- "$DIR")/blackhole-bar-3440x1440.png
     {
         for file in "$DIR"/*; do
@@ -149,25 +147,38 @@ apply_x11() { # apply_x11 PATH
 }
 
 apply_wayland() { # apply_wayland PATH [TRIES]
-    local path=$1 tries=${2:-1} out i
+    local path=$1 tries=${2:-1} out i monitors output applied
+    local -a outputs
     have hyprctl || fail "hyprctl missing (install hyprland)"
-    if [ "$DRY" = 1 ]; then
-        echo "+ hyprctl hyprpaper preload $path"
-        echo "+ hyprctl hyprpaper wallpaper ,$path,cover"
-        return 0
-    fi
+    have jq || fail "jq missing (install jq)"
+
     for ((i = 1; i <= tries; i++)); do
-        if pgrep -x hyprpaper >/dev/null 2>&1; then
-            # Older hyprpaper needs the file preloaded; 0.8 loads on demand and
-            # may reject the verb, which is harmless.
-            hyprctl hyprpaper preload "$path" >/dev/null 2>&1 || true
-            if out=$(hyprctl hyprpaper wallpaper ",$path,cover" 2>&1); then
-                case $out in *[Ee]rror*|*nvalid*) ;; *) return 0 ;; esac
+        if { [ "$DRY" = 1 ] || pgrep -x hyprpaper >/dev/null 2>&1; } &&
+            monitors=$(hyprctl -j monitors | jq -er '.[].name'); then
+            mapfile -t outputs <<< "$monitors"
+            if [ "$DRY" = 1 ]; then
+                echo "+ hyprctl hyprpaper preload $path"
+            else
+                # Older hyprpaper requires preloading; 0.8 loads on demand.
+                hyprctl hyprpaper preload "$path" >/dev/null 2>&1 || true
             fi
+            applied=1
+            # The empty monitor sets the fallback. Explicit monitor assignments
+            # take precedence over it, so update every connected output too.
+            for output in "" "${outputs[@]}"; do
+                if [ "$DRY" = 1 ]; then
+                    echo "+ hyprctl hyprpaper wallpaper $output,$path,cover"
+                elif ! out=$(hyprctl hyprpaper wallpaper "$output,$path,cover" 2>&1) ||
+                    [[ $out == *[Ee]rror* || $out == *nvalid* ]]; then
+                    applied=0
+                    break
+                fi
+            done
+            [ "$applied" = 1 ] && return 0
         fi
         [ "$i" -ge "$tries" ] || sleep 0.5
     done
-    fail "hyprpaper not ready"
+    fail "Could not apply wallpaper to all outputs"
 }
 
 # apply_name NAME [QUIET]: set it, save it, tell the user (unless QUIET).
