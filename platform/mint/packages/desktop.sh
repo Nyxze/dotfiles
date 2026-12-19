@@ -11,6 +11,7 @@ DESKTOP_APT_PACKAGES=(
     i3-wm
     i3status
     imagemagick
+    iw
     libnotify-bin
     maim
     mpv

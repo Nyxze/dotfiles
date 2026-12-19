@@ -1,0 +1,396 @@
+#!/usr/bin/env python3
+"""Inspect Linux networking and compare latency across a route."""
+
+import argparse
+import contextlib
+import ipaddress
+import json
+import math
+import os
+import re
+import shutil
+import socket
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+
+ENV = dict(os.environ, LC_ALL="C")
+STEAM_LOG = Path(tempfile.gettempdir()) / "streaming_client.log"
+INTERVAL = 0.2
+
+
+def command(*args):
+    try:
+        return subprocess.run(args, env=ENV, capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def ip_query(*args):
+    output = command("ip", "-j", *args)
+    if not output:
+        return []
+    return json.loads(output)
+
+
+def default_routes(family):
+    return sorted(ip_query(f"-{family}", "route", "show", "default"),
+                  key=lambda route: route.get("metric", 0))
+
+
+def wireless_interfaces():
+    return re.findall(r"^\s*Interface (\S+)", command("iw", "dev"), re.M)
+
+
+def wifi_status(interface):
+    print(f"\nWi-Fi {interface}")
+    info = command("iw", "dev", interface, "info")
+    link = command("iw", "dev", interface, "link")
+    if not info or not link:
+        print("  Wireless details unavailable (install iw or check interface).")
+        return
+    driver = Path(f"/sys/class/net/{interface}/device/driver")
+    if driver.is_symlink():
+        print(f"  Driver: {driver.resolve().name}")
+    for line in (info + "\n" + link).splitlines():
+        if line.strip().startswith(("channel ", "Connected to ", "Not connected",
+                                    "SSID:", "signal:", "rx bitrate:", "tx bitrate:")):
+            print(f"  {line.strip()}")
+    frequency = re.search(r"freq:\s*(\d+)", link)
+    if frequency:
+        mhz = int(frequency[1])
+        for low, high, band in ((2400, 2500, "2.4 GHz"), (4900, 5925, "5 GHz"),
+                                (5925, 7125, "6 GHz"), (57000, 71000, "60 GHz")):
+            if low <= mhz < high:
+                print(f"  Band: {band}")
+                break
+    power = command("iw", "dev", interface, "get", "power_save").strip()
+    if power:
+        print(f"  {power}")
+    station = command("iw", "dev", interface, "station", "dump")
+    for line in station.splitlines():
+        if line.strip().startswith(("tx retries:", "tx failed:", "beacon loss:", "rx drop misc:")):
+            print(f"  {line.strip()}")
+
+    scan = command("iw", "dev", interface, "scan", "dump", "-b")
+    associated = next((block for block in re.split(r"(?=^BSS )", scan, flags=re.M)
+                       if "-- associated" in block.split("\n", 1)[0]), "")
+    beacon = associated.split("Information elements from Beacon frame:", 1)[-1]
+    if "EHT Operation:" in beacon:
+        mode = "Wi-Fi 7 (BE)"
+    elif "HE Operation:" in beacon:
+        mode = "Wi-Fi 6 (AX)"
+    elif "VHT operation:" in beacon:
+        mode = "Wi-Fi 5 (AC)"
+    else:
+        mode = None
+    if mode:
+        print(f"  AP advertised mode: {mode}")
+    load = re.search(r"channel utilisation:\s*(\d+)/255", beacon)
+    stations = re.search(r"station count:\s*(\d+)", beacon)
+    if load:
+        print(f"  AP channel busy: {int(load[1]) / 255:.1%} (last cached beacon)")
+    if stations:
+        print(f"  AP stations: {stations[1]}")
+    neighbors = command("nmcli", "-f", "IN-USE,SSID,CHAN,FREQ,SIGNAL", "device", "wifi", "list",
+                        "ifname", interface, "--rescan", "no").strip()
+    if neighbors:
+        print("\nNearby Wi-Fi (cached scan)")
+        print(neighbors)
+
+
+def status():
+    addresses = ip_query("address", "show")
+    if not addresses:
+        raise ValueError("Network interfaces unavailable (install iproute2).")
+    print("Interfaces")
+    for interface in addresses:
+        if interface["ifname"] == "lo":
+            continue
+        ips = ", ".join(f"{a['local']}/{a['prefixlen']}" for a in interface.get("addr_info", []))
+        print(f"  {interface['ifname']:16} {interface.get('operstate', 'UNKNOWN'):10} {ips or '-'}")
+    print("\nDefault routes")
+    for family in (4, 6):
+        for route in default_routes(family):
+            print(f"  IPv{family} via {route.get('gateway', 'on-link')} dev {route.get('dev', '-')} "
+                  f"(metric {route.get('metric', 0)})")
+    interfaces = wireless_interfaces()
+    if not interfaces:
+        print("\nNo wireless interface detected (iw is required for Wi-Fi details).")
+    for interface in interfaces:
+        wifi_status(interface)
+
+
+def resolve(host):
+    addresses = socket.getaddrinfo(host, None, type=socket.SOCK_DGRAM)
+    family, _, _, _, sockaddr = min(addresses, key=lambda a: a[0] != socket.AF_INET)
+    address = sockaddr[0]
+    if family == socket.AF_INET6 and sockaddr[3]:
+        address = f"{address}%{socket.if_indextoname(sockaddr[3])}"
+    return address, 4 if family == socket.AF_INET else 6
+
+
+def test_route(host):
+    if host:
+        address, family = resolve(host)
+        destination, _, scope = address.partition("%")
+        route_args = [f"-{family}", "route", "get", destination]
+        if scope:
+            route_args.extend(("oif", scope))
+        routes = ip_query(*route_args)
+        if not routes:
+            raise ValueError(f"No route to {address}.")
+        route = routes[0]
+        interface = route.get("dev")
+        default = next((r for r in default_routes(family) if r.get("dev") == interface), {})
+        gateway = route.get("gateway") or default.get("gateway")
+    else:
+        family = 4
+        routes = default_routes(family)
+        if not routes:
+            family = 6
+            routes = default_routes(family)
+        if not routes:
+            raise ValueError("No default route. Supply a reachable host to test.")
+        route = routes[0]
+        interface = route.get("dev")
+        gateway = route.get("gateway")
+        address = None
+    if gateway and ipaddress.ip_address(gateway).is_link_local and family == 6 and interface:
+        gateway = f"{gateway}%{interface}"
+    return interface, family, gateway, address
+
+
+def counters(interface):
+    result = {}
+    if interface:
+        for name in ("rx_bytes", "tx_bytes", "rx_dropped", "tx_dropped", "rx_errors", "tx_errors"):
+            try:
+                result[name] = int(Path(f"/sys/class/net/{interface}/statistics/{name}").read_text())
+            except OSError:
+                pass
+    udp = []
+    try:
+        udp = [line.split()[1:] for line in Path("/proc/net/snmp").read_text().splitlines()
+               if line.startswith("Udp:")]
+    except OSError:
+        pass
+    if len(udp) == 2:
+        for key, value in zip(*udp):
+            if key in ("InErrors", "RcvbufErrors", "SndbufErrors", "InCsumErrors"):
+                result[f"UDP {key}"] = int(value)
+    return result
+
+
+def ping_result(output, returncode):
+    samples = {int(seq): float(ms) for seq, ms in
+               re.findall(r"icmp_seq=(\d+).*?time[=<]([\d.]+)", output)}
+    summary = re.search(r"(\d+) packets transmitted, (\d+) (?:packets )?received", output)
+    if not summary or returncode > 1:
+        return None
+    sent, received = map(int, summary.groups())
+    values = sorted(samples.values())
+    return {
+        "sent": sent, "received": received,
+        "loss": 100 * (sent - received) / sent if sent else 0,
+        "avg": statistics.mean(values) if values else None,
+        "p95": values[math.ceil(0.95 * len(values)) - 1] if values else None,
+        "max": max(values) if values else None,
+        "spikes": sum(value > 100 for value in values),
+        "samples": samples,
+    }
+
+
+def probe(targets, duration):
+    processes = []
+    results = {}
+    with contextlib.ExitStack() as stack:
+        try:
+            for label, address in targets.items():
+                family = "-6" if ":" in address else "-4"
+                output = stack.enter_context(tempfile.TemporaryFile(mode="w+t"))
+                process = subprocess.Popen(["ping", family, "-n", "-i", str(INTERVAL), "-c",
+                                            str(round(duration / INTERVAL)), "-W", "1", "-w",
+                                            str(duration + 2), address], env=ENV, stdout=output,
+                                           stderr=subprocess.STDOUT, text=True)
+                processes.append((label, process, output))
+            for label, process, output in processes:
+                process.wait(timeout=duration + 5)
+                output.seek(0)
+                results[label] = ping_result(output.read(), process.returncode)
+        finally:
+            for _, process, _ in processes:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait()
+    return results
+
+
+def show_results(targets, results):
+    print(f"{'Destination':<13} {'Sent/recv':>10} {'Loss':>7} {'Avg ms':>8} {'P95 ms':>8} {'Max ms':>8} {'>100ms':>7}")
+    for label, address in targets.items():
+        result = results[label]
+        if result is None:
+            print(f"{label:<13} measurement unavailable ({address})")
+            continue
+        times = " ".join(f"{result[key]:8.1f}" if result[key] is not None else f"{'-':>8}"
+                         for key in ("avg", "p95", "max"))
+        print(f"{label:<13} {result['sent']:>4}/{result['received']:<5} {result['loss']:6.1f}% "
+              f"{times} {result['spikes']:7}  {address}")
+
+
+def interpretation(results):
+    def unstable(result, threshold):
+        return result and (result["loss"] > 0 or (result["p95"] or 0) >= threshold or result["spikes"] > 0)
+
+    loopback, gateway, target = (results.get(label) for label in ("Loopback", "Gateway", "Target"))
+    print("\nInterpretation")
+    if unstable(loopback, 10):
+        print("  Loopback is unstable. Check local system load and scheduling.")
+    elif gateway and gateway["received"] == 0:
+        print("  Gateway did not answer. Check connectivity or whether ICMP is filtered.")
+    elif unstable(gateway, 20):
+        print("  Gateway latency or loss points to the local network path (client, Wi-Fi or router).")
+    elif target and target["received"] == 0:
+        print("  Target did not answer. Check connectivity or whether ICMP is filtered.")
+    elif gateway and unstable(target, 20):
+        print("  Gateway is stable. Investigate the path from the router to the target or the target itself.")
+    elif not gateway:
+        print("  Gateway measurement unavailable or unanswered. ICMP may be filtered.")
+    else:
+        print("  No sustained high latency observed. Repeat during the problem to catch intermittent spikes.")
+    if gateway and target:
+        paired = gateway["samples"].keys() & target["samples"].keys()
+        both = sum(gateway["samples"][i] > 50 and target["samples"][i] > 50 for i in paired)
+        print(f"  Gateway and target both above 50 ms: {both}/{len(paired)} paired replies.")
+
+
+def read_log(path):
+    return path.read_text(errors="replace")
+
+
+def steam_host(log):
+    endpoints = re.findall(r"Connecting to server at (\S+) using", log)
+    if not endpoints:
+        raise ValueError("No Steam server address found. Start Remote Play and try again.")
+    host, _, _ = endpoints[-1].rpartition(":")
+    if not host:
+        raise ValueError("Unsupported Steam server address in log. Supply a host to netdiag test.")
+    return host.strip("[]")
+
+
+def steam_stats(log):
+    print(f"  Video overflows: {log.count('Video overflow')}")
+    print(f"  Frame resets: {log.count('k_EStreamFrameResultDroppedReset')}")
+    print(f"  Video sequence gaps: {log.count('Got video sequence')}")
+    summary = next((line for line in reversed(log.splitlines()) if "Streaming session complete" in line), "")
+    if summary:
+        print(f"  {summary.split('Streaming session complete', 1)[1].lstrip(', ')}")
+
+
+def test(args):
+    before_log = read_log(args.log) if args.steam else None
+    host = steam_host(before_log) if args.steam else args.host
+    interface, family, gateway, address = test_route(host)
+    targets = {"Loopback": "::1" if family == 6 else "127.0.0.1"}
+    if gateway:
+        targets["Gateway"] = gateway
+    if address and address != gateway:
+        targets["Target"] = address
+    if not gateway and not address:
+        raise ValueError("No gateway address on the default route. Supply a host to test.")
+    print(f"Interface: {interface or 'unknown'} | IPv{family} | {args.duration}s at {INTERVAL}s intervals")
+    if interface in wireless_interfaces():
+        info = command("iw", "dev", interface, "info")
+        channel = next((line.strip() for line in info.splitlines() if line.strip().startswith("channel ")), "")
+        if channel:
+            print(f"Wi-Fi {channel}")
+    print("Testing " + ", ".join(f"{label} {address}" for label, address in targets.items()), flush=True)
+    before = counters(interface)
+    start = time.monotonic()
+    results = probe(targets, args.duration)
+    elapsed = time.monotonic() - start
+    after = counters(interface)
+    show_results(targets, results)
+
+    print("\nCounter changes (interface and system-wide UDP)")
+    if not before.keys() & after.keys():
+        print("  Counters unavailable.")
+    for key in sorted(before.keys() & after.keys()):
+        delta = after[key] - before[key]
+        if delta < 0:
+            print(f"  {key}: counter reset")
+        elif key.endswith("bytes"):
+            print(f"  {key}: {delta * 8 / elapsed / 1e6:.2f} Mbit/s average")
+        else:
+            print(f"  {key}: {delta}")
+    if args.steam:
+        print("\nSteam Remote Play during test")
+        log = read_log(args.log)
+        if log.startswith(before_log):
+            steam_stats(log[len(before_log):])
+        else:
+            print("  Steam log restarted during the sample. Repeat after reconnecting.")
+    interpretation(results)
+    return int(any(result is None for result in results.values()))
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Linux network and Wi-Fi diagnosis.",
+                                     formatter_class=argparse.RawDescriptionHelpFormatter,
+                                     epilog="Examples:\n  netdiag\n  netdiag test\n  netdiag test server.local\n  netdiag test --steam")
+    commands = parser.add_subparsers(dest="command")
+    commands.add_parser("status", help="interfaces, default routes and Wi-Fi (default)")
+    wifi = commands.add_parser("wifi", help="Wi-Fi link, channel, AP load and cached neighbors")
+    wifi.add_argument("interface", nargs="?", help="wireless interface (default: all)")
+    check = commands.add_parser("test", help="measure loopback, gateway and optional host in parallel")
+    check.add_argument("host", nargs="?", help="target IP address or hostname")
+    check.add_argument("--duration", type=int, default=30, metavar="SECONDS", help="sample duration (default: 30)")
+    check.add_argument("--steam", action="store_true", help="detect the Steam host and count streaming events")
+    check.add_argument("--log", type=Path, default=STEAM_LOG, help="Steam streaming client log path")
+    steam = commands.add_parser("steam", help="show host and event counts from the Steam client log")
+    steam.add_argument("--log", type=Path, default=STEAM_LOG, help="Steam streaming client log path")
+    args = parser.parse_args()
+    if args.command == "test":
+        if args.duration < 1:
+            parser.error("--duration must be at least 1 second")
+        if args.steam and args.host:
+            parser.error("choose a host or --steam")
+    try:
+        needed = ("ip", "ping") if args.command == "test" else ("ip",) if args.command in (None, "status") else ()
+        for dependency in needed:
+            if not shutil.which(dependency):
+                raise ValueError(f"Required command {dependency} is missing.")
+        if args.command == "test":
+            return test(args)
+        if args.command == "steam":
+            log = read_log(args.log)
+            print(f"Steam host: {steam_host(log)}")
+            steam_stats(log)
+        elif args.command == "wifi":
+            interfaces = wireless_interfaces()
+            if args.interface:
+                if args.interface not in interfaces:
+                    raise ValueError(f"Wireless interface {args.interface} unavailable.")
+                interfaces = [args.interface]
+            if not interfaces:
+                raise ValueError("No wireless interface detected (install iw if missing).")
+            for interface in interfaces:
+                wifi_status(interface)
+        else:
+            status()
+    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+        print(f"netdiag: {error}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("\nInterrupted.", file=sys.stderr)
+        return 130
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
